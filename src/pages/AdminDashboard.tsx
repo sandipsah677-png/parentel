@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { assetUrl } from '../lib/assets';
 import {
@@ -82,8 +82,19 @@ const DEFAULT_PAYMENTS: PaymentConfirmationRow[] = [
   },
 ];
 
+const ADMIN_SESSION_KEY = 'pcg_admin_authenticated';
+const ADMIN_VALID_USERS = ['admin', 'admin@parentalcontrol.com'];
+const ADMIN_VALID_PASS = 'Admin@123';
+
 export default function AdminDashboard() {
   const navigate = useNavigate();
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(
+    () => sessionStorage.getItem(ADMIN_SESSION_KEY) === '1'
+  );
+  const [loginUser, setLoginUser] = useState('');
+  const [loginPass, setLoginPass] = useState('');
+  const [showPass, setShowPass] = useState(false);
+  const [loginError, setLoginError] = useState('');
   const [activeNav, setActiveNav] = useState('Dashboard');
   const [stats, setStats] = useState<AdminStats>(DEFAULT_STATS);
   const [demoUsers, setDemoUsers] = useState<DemoUserRow[]>(DEFAULT_DEMO_USERS);
@@ -115,8 +126,29 @@ export default function AdminDashboard() {
   }, []);
 
   useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    if (isAuthenticated) {
+      fetchData();
+    }
+  }, [fetchData, isAuthenticated]);
+
+  const handleAdminLogin = (e: FormEvent) => {
+    e.preventDefault();
+    const userClean = loginUser.trim().toLowerCase();
+    if (ADMIN_VALID_USERS.includes(userClean) && loginPass === ADMIN_VALID_PASS) {
+      sessionStorage.setItem(ADMIN_SESSION_KEY, '1');
+      setIsAuthenticated(true);
+      setLoginError('');
+    } else {
+      setLoginError('Invalid Admin ID or Password. Please try again.');
+    }
+  };
+
+  const handleAdminLogout = () => {
+    sessionStorage.removeItem(ADMIN_SESSION_KEY);
+    setIsAuthenticated(false);
+    setLoginUser('');
+    setLoginPass('');
+  };
 
   const handleToggleLock = async (row: DemoUserRow) => {
     const nextLocked = !row.is_locked;
@@ -211,6 +243,75 @@ export default function AdminDashboard() {
     },
   ];
 
+  if (!isAuthenticated) {
+    return (
+      <div className="admin-login-screen">
+        <div className="admin-login-card">
+          <div className="admin-login-brand">
+            <img
+              src={assetUrl('logo-shield.png')}
+              alt="Parental Control Guide"
+              className="admin-login-logo"
+            />
+            <h1>Parental Control Guide</h1>
+            <span className="admin-login-badge">Admin Panel Login</span>
+          </div>
+
+          <form className="admin-login-form" onSubmit={handleAdminLogin}>
+            <div className="admin-login-field">
+              <label htmlFor="admin-user">Admin Email / Username</label>
+              <div className="admin-login-input-wrap">
+                <input
+                  id="admin-user"
+                  type="text"
+                  placeholder="admin@parentalcontrol.com"
+                  value={loginUser}
+                  onChange={(e) => setLoginUser(e.target.value)}
+                  autoComplete="username"
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="admin-login-field">
+              <label htmlFor="admin-pass">Password</label>
+              <div className="admin-login-input-wrap">
+                <input
+                  id="admin-pass"
+                  type={showPass ? 'text' : 'password'}
+                  placeholder="Enter admin password"
+                  value={loginPass}
+                  onChange={(e) => setLoginPass(e.target.value)}
+                  autoComplete="current-password"
+                  required
+                />
+                <button
+                  type="button"
+                  className="admin-pwd-toggle"
+                  onClick={() => setShowPass((v) => !v)}
+                >
+                  {showPass ? 'Hide' : 'Show'}
+                </button>
+              </div>
+            </div>
+
+            {loginError && <div className="admin-login-error">{loginError}</div>}
+
+            <button type="submit" className="admin-login-submit">
+              Login to Admin Panel
+            </button>
+          </form>
+
+          <div className="admin-login-back">
+            <button type="button" onClick={() => navigate('/')}>
+              ← Back to Website
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="admin-dash-layout">
       {/* Left Sidebar */}
@@ -239,7 +340,7 @@ export default function AdminDashboard() {
               className={`admin-nav-item ${activeNav === item.label ? 'active' : ''}`}
               onClick={() => {
                 if (item.label === 'Logout') {
-                  navigate('/');
+                  handleAdminLogout();
                 } else {
                   setActiveNav(item.label);
                 }
