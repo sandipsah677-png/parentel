@@ -216,7 +216,7 @@ export default function AdminDashboard() {
       <aside className="admin-sidebar">
         <div className="admin-sidebar-brand">
           <img
-            src="/assets/logo-shield.png"
+            src="./assets/logo-shield.png"
             alt="Parental Control Guide"
             className="admin-sidebar-logo"
           />
@@ -306,7 +306,7 @@ export default function AdminDashboard() {
 
             <button type="button" className="admin-profile-btn">
               <img
-                src="/assets/avatar-admin.png"
+                src="./assets/avatar-admin.png"
                 alt="Super Admin"
                 className="admin-avatar"
               />
@@ -595,7 +595,7 @@ export default function AdminDashboard() {
 
             <div className="admin-bottom-family-wrap">
               <img
-                src="/assets/admin-banner-family.png"
+                src="./assets/admin-banner-family.png"
                 alt="Happy family"
                 className="admin-bottom-family-img"
               />

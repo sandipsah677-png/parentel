@@ -119,7 +119,7 @@ export default function UserDashboard() {
       <aside className="user-sidebar">
         <div className="user-sidebar-brand">
           <img
-            src="/assets/logo-shield.png"
+            src="./assets/logo-shield.png"
             alt="Parental Control Guide"
             className="user-sidebar-logo"
           />
@@ -131,7 +131,7 @@ export default function UserDashboard() {
 
         <div className="user-profile-box">
           <img
-            src="/assets/avatar-sandeep.png"
+            src="./assets/avatar-sandeep.png"
             alt="Sandeep Sah"
             className="user-profile-avatar"
           />
@@ -169,7 +169,7 @@ export default function UserDashboard() {
         <div className="user-sidebar-footer">
           <div className="user-safe-card">
             <img
-              src="/assets/logo-shield.png"
+              src="./assets/logo-shield.png"
               alt="Shield"
               style={{ width: 34, height: 38, objectFit: 'contain' }}
             />
@@ -195,7 +195,7 @@ export default function UserDashboard() {
 
           <button type="button" className="topbar-profile-btn">
             <img
-              src="/assets/avatar-sandeep.png"
+              src="./assets/avatar-sandeep.png"
               alt="Sandeep Sah"
               className="topbar-avatar"
             />
@@ -214,7 +214,7 @@ export default function UserDashboard() {
           </div>
           <div className="user-welcome-visual-wrap">
             <img
-              src="/assets/user-welcome-visual.png"
+              src="./assets/user-welcome-visual.png"
               alt="Parental Control Guide family safety"
               className="user-welcome-visual"
             />
@@ -242,7 +242,7 @@ export default function UserDashboard() {
 
               <div className="my-devices-body">
                 <img
-                  src="/assets/device-phone.png"
+                  src="./assets/device-phone.png"
                   alt="First Device"
                   className="device-phone-img"
                 />

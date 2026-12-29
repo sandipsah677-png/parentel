@@ -37,7 +37,7 @@ export default function LandingPage() {
         <div className="landing-container landing-nav">
           <a href="#top" className="landing-brand">
             <img
-              src="/assets/logo-shield.png"
+              src="./assets/logo-shield.png"
               alt="Parental Control Guide"
               className="landing-brand-logo"
             />
@@ -152,7 +152,7 @@ export default function LandingPage() {
 
           <div className="landing-hero-right">
             <img
-              src="/assets/landing-hero-visual.png"
+              src="./assets/landing-hero-visual.png"
               alt="Family using Parental Control Guide real-time monitoring"
               className="landing-hero-img"
             />
@@ -381,7 +381,7 @@ export default function LandingPage() {
 
                 <div className="why-choose-badge-wrap">
                   <img
-                    src="/assets/why-choose-badge.png"
+                    src="./assets/why-choose-badge.png"
                     alt="Your Child's Safety Our Priority"
                     className="why-choose-badge-img"
                   />
@@ -397,7 +397,7 @@ export default function LandingPage() {
         <div className="landing-container dashboard-preview-grid">
           <div className="dashboard-mockup-wrap">
             <img
-              src="/assets/landing-dashboard-mockup.png"
+              src="./assets/landing-dashboard-mockup.png"
               alt="Smart Dashboard Preview"
               className="dashboard-mockup-img"
             />
@@ -435,7 +435,7 @@ export default function LandingPage() {
         <div className="landing-container footer-top">
           <div className="footer-brand">
             <img
-              src="/assets/logo-shield.png"
+              src="./assets/logo-shield.png"
               alt="Parental Control Guide"
               className="footer-brand-logo"
             />
