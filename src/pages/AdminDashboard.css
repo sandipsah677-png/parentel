@@ -826,3 +826,137 @@
   font-size: 14px;
   font-weight: 700;
 }
+
+/* Complete User & Subscription Management Extensions */
+.admin-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 10px;
+}
+
+.admin-mini-stat {
+  background: #ffffff;
+  border: 1px solid #dfe7ef;
+  border-radius: 12px;
+  padding: 12px 10px;
+  text-align: center;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+
+.admin-mini-stat-val {
+  font-size: 24px;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.1;
+}
+
+.admin-mini-stat-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #475569;
+  margin-top: 4px;
+}
+
+.admin-action-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.admin-act-btn {
+  border: none;
+  border-radius: 7px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.admin-act-btn.lock {
+  background: #dc2626;
+}
+
+.admin-act-btn.unlock {
+  background: #16a34a;
+}
+
+.admin-act-btn.activate {
+  background: #0d7a29;
+}
+
+.admin-act-btn.extend {
+  background: #2563eb;
+}
+
+.admin-act-btn.cancel {
+  background: #64748b;
+}
+
+.admin-act-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.admin-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: capitalize;
+  white-space: nowrap;
+}
+
+.admin-pill.green {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.admin-pill.blue {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.admin-pill.amber {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.admin-pill.red {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.admin-pill.slate {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.admin-toast {
+  background: #0b5c22;
+  color: #ffffff;
+  padding: 10px 16px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.admin-scroll-table {
+  overflow-x: auto;
+}
+
+@media (max-width: 1260px) {
+  .admin-summary-strip {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .admin-summary-strip {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}

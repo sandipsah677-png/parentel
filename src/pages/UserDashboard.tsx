@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 import { assetUrl } from '../lib/assets';
 import { supabase, type UserDeviceRow } from '../lib/supabase';
 import './UserDashboard.css';
@@ -65,9 +66,27 @@ const FEATURE_PREVIEWS: Record<string, { badge: string; items: { label: string; 
   },
 };
 
+function formatCountdown(totalSec: number): string {
+  const s = Math.max(0, totalSec);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  return `${String(h).padStart(2, '0')}h : ${String(m).padStart(2, '0')}m : ${String(sec).padStart(2, '0')}s`;
+}
+
+function formatDate(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  return new Date(iso).toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
 export default function UserDashboard() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { session, profile, accessState, loading, refreshAccessState, signOut } = useAuth();
   const [activeNav, setActiveNav] = useState('Dashboard');
   const [devices, setDevices] = useState<UserDeviceRow[]>([DEFAULT_DEVICE]);
   const [deviceIdx, setDeviceIdx] = useState(0);
@@ -75,11 +94,50 @@ export default function UserDashboard() {
   const [newDeviceName, setNewDeviceName] = useState('');
   const [newDeviceType, setNewDeviceType] = useState('Android Phone');
   const [savingDevice, setSavingDevice] = useState(false);
+  const [remainingSec, setRemainingSec] = useState<number>(0);
   const [activeFeatureModal, setActiveFeatureModal] = useState<string | null>(
     (location.state as { feature?: string } | null)?.feature || null
   );
 
   const device = devices[deviceIdx] || DEFAULT_DEVICE;
+
+  // Enforce Auth, Expiry Redirect & Server-Side Trial Timer
+  useEffect(() => {
+    if (loading) return;
+    if (!session) {
+      navigate('/login');
+      return;
+    }
+    const st = accessState?.access_state;
+    if (st === 'trial_expired' || st === 'expired' || st === 'cancelled') {
+      navigate('/subscription');
+    }
+  }, [loading, session, accessState, navigate]);
+
+  useEffect(() => {
+    if (accessState?.access_state === 'trial') {
+      setRemainingSec(accessState.trial_remaining_seconds ?? 0);
+    }
+  }, [accessState]);
+
+  useEffect(() => {
+    if (accessState?.access_state !== 'trial') return;
+    const id = window.setInterval(() => {
+      setRemainingSec((prev) => {
+        if (prev <= 1) {
+          window.clearInterval(id);
+          refreshAccessState().then((next) => {
+            if (next && !next.has_premium_access) {
+              navigate('/subscription');
+            }
+          });
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [accessState?.access_state, refreshAccessState, navigate]);
 
   useEffect(() => {
     let active = true;
@@ -97,6 +155,68 @@ export default function UserDashboard() {
     };
   }, []);
 
+  if (loading || (session && !accessState)) {
+    return (
+      <div className="locked-account-screen">
+        <div className="locked-account-card" style={{ borderColor: '#bbf7d0' }}>
+          <img
+            src={assetUrl('logo-shield.png')}
+            alt="Loading"
+            style={{ width: 64, height: 64, margin: '0 auto 12px' }}
+          />
+          <h1 style={{ color: '#0b6623' }}>Verifying Access...</h1>
+          <p>Checking your trial timer and subscription status securely.</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Account Locked Screen (Admin Manual Lock)
+  if (accessState?.access_state === 'locked') {
+    return (
+      <div className="locked-account-screen">
+        <div className="locked-account-card">
+          <svg width="58" height="58" viewBox="0 0 24 24" fill="#dc2626" style={{ margin: '0 auto' }}>
+            <path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9a2 2 0 110-4 2 2 0 010 4zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z" />
+          </svg>
+          <h1>Account Locked</h1>
+          <p>
+            Your profile has been locked by the Administrator.
+            {profile?.locked_reason ? ` Reason: ${profile.locked_reason}.` : ''}{' '}
+            All premium features are restricted until Admin unlocks your account.
+          </p>
+          <button
+            type="button"
+            className="btn-renew-membership"
+            onClick={async () => {
+              await signOut();
+              navigate('/');
+            }}
+          >
+            Logout
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const displayName = profile?.full_name || 'Sandeep Sah';
+  const planBadgeText =
+    accessState?.access_state === 'active'
+      ? 'Family Plan'
+      : accessState?.access_state === 'admin'
+      ? 'Admin Access'
+      : '2 Hr Free Trial';
+
+  const accountStatusLabel =
+    accessState?.access_state === 'active'
+      ? 'Active (Paid Member)'
+      : accessState?.access_state === 'trial'
+      ? 'Active (Free Trial)'
+      : accessState?.access_state === 'admin'
+      ? 'Admin Active'
+      : 'Restricted';
+
   const handleAddDevice = async (e: FormEvent) => {
     e.preventDefault();
     const trimmed = newDeviceName.trim();
@@ -111,7 +231,7 @@ export default function UserDashboard() {
     const { data, error } = await supabase
       .from('user_devices')
       .insert({
-        owner_name: 'Sandeep Sah',
+        owner_name: displayName,
         device_name: trimmed,
         status: 'Online',
         device_type: newDeviceType,
@@ -230,13 +350,13 @@ export default function UserDashboard() {
         <div className="user-profile-box">
           <img
             src={assetUrl('avatar-sandeep.png')}
-            alt="Sandeep Sah"
+            alt={displayName}
             className="user-profile-avatar"
           />
           <div className="user-profile-meta">
-            <div className="user-profile-name">Sandeep Sah</div>
+            <div className="user-profile-name">{displayName}</div>
             <div className="user-plan-pill">
-              <span>Premium Plan</span>
+              <span>{planBadgeText}</span>
               <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
                 <path d="M6 9l6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
@@ -250,9 +370,12 @@ export default function UserDashboard() {
               key={item.label}
               type="button"
               className={`user-nav-item ${activeNav === item.label ? 'active' : ''}`}
-              onClick={() => {
+              onClick={async () => {
                 if (item.label === 'Logout') {
+                  await signOut();
                   navigate('/');
+                } else if (item.label === 'Subscription') {
+                  navigate('/subscription');
                 } else {
                   setActiveNav(item.label);
                   if (item.label === 'Gallery' || item.label === 'Call Logs') {
@@ -297,10 +420,10 @@ export default function UserDashboard() {
           <button type="button" className="topbar-profile-btn">
             <img
               src={assetUrl('avatar-sandeep.png')}
-              alt="Sandeep Sah"
+              alt={displayName}
               className="topbar-avatar"
             />
-            <span>Sandeep Sah</span>
+            <span>{displayName}</span>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <path d="M6 9l6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
@@ -491,6 +614,95 @@ export default function UserDashboard() {
               </div>
             </section>
           </div>
+
+          {/* Membership & Subscription Status Section */}
+          <section className="dash-panel">
+            <div className="dash-panel-header">
+              <div className="dash-panel-title">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="#facc15">
+                  <path d="M3 18h18v2H3v-2zm0-2l2-9 4.5 4L12 5l2.5 6L19 7l2 9H3z" />
+                </svg>
+                <span>Membership &amp; Account Details</span>
+              </div>
+              <button
+                type="button"
+                className="btn-view-all"
+                onClick={() => navigate('/subscription')}
+              >
+                <span>Renew / Upgrade</span>
+              </button>
+            </div>
+
+            <div className="membership-panel-body">
+              <div className="membership-grid">
+                <div className="membership-item">
+                  <span className="membership-item-label">Account Name</span>
+                  <span className="membership-item-val">{profile?.full_name || displayName}</span>
+                </div>
+                <div className="membership-item">
+                  <span className="membership-item-label">Email ID</span>
+                  <span className="membership-item-val">{profile?.email || '—'}</span>
+                </div>
+                <div className="membership-item">
+                  <span className="membership-item-label">Mobile Number</span>
+                  <span className="membership-item-val">{profile?.mobile_number || 'Google Account'}</span>
+                </div>
+                <div className="membership-item">
+                  <span className="membership-item-label">Account Status</span>
+                  <span className="membership-item-val" style={{ color: '#0e7a2b' }}>
+                    {accountStatusLabel}
+                  </span>
+                </div>
+                <div className="membership-item">
+                  <span className="membership-item-label">Free Trial Remaining</span>
+                  <span className="membership-item-val membership-timer-val">
+                    {accessState?.access_state === 'trial'
+                      ? formatCountdown(remainingSec)
+                      : accessState?.access_state === 'active'
+                      ? 'Upgraded to Paid'
+                      : '00h : 00m : 00s'}
+                  </span>
+                </div>
+                <div className="membership-item">
+                  <span className="membership-item-label">Subscription Plan</span>
+                  <span className="membership-item-val">
+                    {profile?.subscription_plan || '2 Hours Free Trial'}
+                  </span>
+                </div>
+                <div className="membership-item">
+                  <span className="membership-item-label">Subscription Status</span>
+                  <span className="membership-item-val" style={{ textTransform: 'capitalize' }}>
+                    {profile?.subscription_status?.replace('_', ' ') || 'Trial'}
+                  </span>
+                </div>
+                <div className="membership-item">
+                  <span className="membership-item-label">Subscription Expiry Date</span>
+                  <span className="membership-item-val">
+                    {profile?.subscription_expires_at
+                      ? formatDate(profile.subscription_expires_at)
+                      : formatDate(profile?.trial_expires_at)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="membership-footer-bar">
+                <span style={{ fontSize: 14, fontWeight: 600, color: '#0b4f20' }}>
+                  {accessState?.access_state === 'trial'
+                    ? 'Enjoying your 2-Hour Free Trial? Upgrade anytime to Family Plan (₹1,500 / 30 Days).'
+                    : 'Family Plan (₹1,500 / 30 Days) — Renew anytime to keep uninterrupted child safety.'}
+                </span>
+                <button
+                  type="button"
+                  className="btn-renew-membership"
+                  onClick={() => navigate('/subscription')}
+                >
+                  {accessState?.access_state === 'trial'
+                    ? 'Buy Family Plan — ₹1,500'
+                    : 'Renew Membership — ₹1,500'}
+                </button>
+              </div>
+            </div>
+          </section>
 
           {/* Bottom Banner */}
           <section className="user-bottom-banner">

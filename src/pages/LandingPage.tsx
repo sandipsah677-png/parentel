@@ -76,7 +76,7 @@ export default function LandingPage() {
             <button
               type="button"
               className="btn-nav-login"
-              onClick={() => navigate('/dashboard')}
+              onClick={() => navigate('/login')}
             >
               <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z" />
@@ -86,7 +86,7 @@ export default function LandingPage() {
             <button
               type="button"
               className="btn-nav-signup"
-              onClick={() => navigate('/dashboard')}
+              onClick={() => navigate('/signup')}
             >
               <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M13.13 22.19l-1.63-3.83c1.57-.58 3.04-1.36 4.4-2.27l-2.77 6.1zM5.64 12.5l-3.83-1.63 6.1-2.77C7 9.46 6.22 10.93 5.64 12.5zM21.61 2.39S16.66.269 11 5.93c-2.19 2.19-3.5 4.6-4.35 6.71-.28.75-.09 1.57.46 2.13l2.13 2.12c.55.56 1.37.74 2.12.46 2.11-.85 4.52-2.16 6.71-4.35 5.66-5.66 3.54-10.61 3.54-10.61zm-7.07 7.07c-.78-.78-.78-2.05 0-2.83s2.05-.78 2.83 0c.78.78.78 2.05 0 2.83-.78.78-2.05.78-2.83 0z" />
@@ -130,7 +130,7 @@ export default function LandingPage() {
               <button
                 type="button"
                 className="btn-hero-primary"
-                onClick={() => navigate('/dashboard')}
+                onClick={() => navigate('/signup')}
               >
                 <span>Get Started Free</span>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">

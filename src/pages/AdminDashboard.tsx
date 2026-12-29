@@ -1,11 +1,18 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 import { assetUrl } from '../lib/assets';
 import {
+  SUPABASE_KEY,
+  SUPABASE_URL,
   supabase,
   type AdminStats,
+  type AdminSummary,
   type DemoUserRow,
   type PaymentConfirmationRow,
+  type PaymentTransactionRow,
+  type SubscriptionHistoryRow,
+  type UserProfile,
 } from '../lib/supabase';
 import './AdminDashboard.css';
 
@@ -82,24 +89,78 @@ const DEFAULT_PAYMENTS: PaymentConfirmationRow[] = [
   },
 ];
 
-const ADMIN_SESSION_KEY = 'pcg_admin_authenticated';
-const ADMIN_VALID_USERS = ['admin', 'admin@parentalcontrol.com'];
-const ADMIN_VALID_PASS = 'Admin@123';
+const DEFAULT_SUMMARY: AdminSummary = {
+  total_registered: 0,
+  active_users: 0,
+  free_trial_users: 0,
+  trial_expired_users: 0,
+  paid_members: 0,
+  expired_members: 0,
+  locked_users: 0,
+};
+
+function fmtDateTime(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  return new Date(iso).toLocaleString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
 
 export default function AdminDashboard() {
   const navigate = useNavigate();
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(
-    () => sessionStorage.getItem(ADMIN_SESSION_KEY) === '1'
-  );
+  const { session, profile, refreshAccessState, signOut } = useAuth();
+  const isAdminSession = Boolean(session && profile?.role === 'admin');
+
   const [loginUser, setLoginUser] = useState('');
   const [loginPass, setLoginPass] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [loginError, setLoginError] = useState('');
+  const [loggingIn, setLoggingIn] = useState(false);
+
   const [activeNav, setActiveNav] = useState('Dashboard');
   const [stats, setStats] = useState<AdminStats>(DEFAULT_STATS);
   const [demoUsers, setDemoUsers] = useState<DemoUserRow[]>(DEFAULT_DEMO_USERS);
   const [payments, setPayments] = useState<PaymentConfirmationRow[]>(DEFAULT_PAYMENTS);
   const [refreshing, setRefreshing] = useState(false);
+
+  // Real Backend User & Subscription Management State
+  const [summary, setSummary] = useState<AdminSummary>(DEFAULT_SUMMARY);
+  const [registeredUsers, setRegisteredUsers] = useState<UserProfile[]>([]);
+  const [transactions, setTransactions] = useState<PaymentTransactionRow[]>([]);
+  const [history, setHistory] = useState<SubscriptionHistoryRow[]>([]);
+  const [busyUserId, setBusyUserId] = useState<string | null>(null);
+  const [toast, setToast] = useState('');
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(''), 3500);
+  };
+
+  const callAdminControl = useCallback(
+    async (payload: Record<string, unknown>) => {
+      const { data: sessData } = await supabase.auth.getSession();
+      const token = sessData.session?.access_token;
+      if (!token) throw new Error('Admin session expired');
+
+      const res = await fetch(`${SUPABASE_URL}/functions/v1/admin-control`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          apikey: SUPABASE_KEY,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Admin request failed');
+      return json;
+    },
+    []
+  );
 
   const fetchData = useCallback(async () => {
     setRefreshing(true);
@@ -120,37 +181,59 @@ export default function AdminDashboard() {
       if (payRes.data && payRes.data.length > 0) {
         setPayments(payRes.data as PaymentConfirmationRow[]);
       }
+
+      const adminData = await callAdminControl({ action: 'list_all' });
+      if (adminData.summary) setSummary(adminData.summary);
+      if (adminData.users) setRegisteredUsers(adminData.users);
+      if (adminData.transactions) setTransactions(adminData.transactions);
+      if (adminData.history) setHistory(adminData.history);
+    } catch {
+      // Keep current state on transient network error
     } finally {
-      setTimeout(() => setRefreshing(false), 300);
+      setTimeout(() => setRefreshing(false), 250);
     }
-  }, []);
+  }, [callAdminControl]);
 
   useEffect(() => {
-    if (isAuthenticated) {
+    if (isAdminSession) {
       fetchData();
     }
-  }, [fetchData, isAuthenticated]);
+  }, [fetchData, isAdminSession]);
 
-  const handleAdminLogin = (e: FormEvent) => {
+  const handleAdminLogin = async (e: FormEvent) => {
     e.preventDefault();
-    const userClean = loginUser.trim().toLowerCase();
-    if (ADMIN_VALID_USERS.includes(userClean) && loginPass === ADMIN_VALID_PASS) {
-      sessionStorage.setItem(ADMIN_SESSION_KEY, '1');
-      setIsAuthenticated(true);
-      setLoginError('');
-    } else {
-      setLoginError('Invalid Admin ID or Password. Please try again.');
+    setLoginError('');
+    setLoggingIn(true);
+    const rawUser = loginUser.trim().toLowerCase();
+    const resolvedEmail = rawUser === 'admin' ? 'admin@parentalcontrol.com' : rawUser;
+
+    const { error } = await supabase.auth.signInWithPassword({
+      email: resolvedEmail,
+      password: loginPass,
+    });
+
+    if (error) {
+      setLoggingIn(false);
+      setLoginError('Invalid Admin Email or Password.');
+      return;
+    }
+
+    const st = await refreshAccessState();
+    setLoggingIn(false);
+    if (st?.profile?.role !== 'admin') {
+      await signOut();
+      setLoginError('Access Denied: This account does not have Admin permissions.');
+      return;
     }
   };
 
-  const handleAdminLogout = () => {
-    sessionStorage.removeItem(ADMIN_SESSION_KEY);
-    setIsAuthenticated(false);
+  const handleAdminLogout = async () => {
+    await signOut();
     setLoginUser('');
     setLoginPass('');
   };
 
-  const handleToggleLock = async (row: DemoUserRow) => {
+  const handleToggleDemoLock = async (row: DemoUserRow) => {
     const nextLocked = !row.is_locked;
     const nextStatus = nextLocked ? 'Locked' : 'Demo Active';
     const nextSub = nextLocked ? '(Locked)' : '(1 Day Left)';
@@ -171,6 +254,23 @@ export default function AdminDashboard() {
         status_subtext: nextSub,
       })
       .eq('id', row.id);
+  };
+
+  const handleAdminUserAction = async (
+    userId: string,
+    action: 'lock_user' | 'unlock_user' | 'activate_subscription' | 'extend_subscription' | 'cancel_subscription',
+    successMessage: string
+  ) => {
+    setBusyUserId(userId);
+    try {
+      await callAdminControl({ action, user_id: userId, days: 30 });
+      showToast(successMessage);
+      await fetchData();
+    } catch (err) {
+      showToast(`Error: ${String(err)}`);
+    } finally {
+      setBusyUserId(null);
+    }
   };
 
   const navItems = [
@@ -243,7 +343,7 @@ export default function AdminDashboard() {
     },
   ];
 
-  if (!isAuthenticated) {
+  if (!isAdminSession) {
     return (
       <div className="admin-login-screen">
         <div className="admin-login-card">
@@ -297,8 +397,8 @@ export default function AdminDashboard() {
 
             {loginError && <div className="admin-login-error">{loginError}</div>}
 
-            <button type="submit" className="admin-login-submit">
-              Login to Admin Panel
+            <button type="submit" className="admin-login-submit" disabled={loggingIn}>
+              {loggingIn ? 'Verifying Admin Role...' : 'Login to Admin Panel'}
             </button>
           </form>
 
@@ -422,6 +522,8 @@ export default function AdminDashboard() {
 
         {/* Dashboard Body */}
         <main className="admin-content">
+          {toast && <div className="admin-toast">{toast}</div>}
+
           {/* 3 Top Metric Cards */}
           <section className="admin-stats-grid">
             <div className="admin-stat-card stat-card-blue">
@@ -431,7 +533,9 @@ export default function AdminDashboard() {
                 </svg>
                 <div className="stat-card-info">
                   <span className="stat-card-label">Total Users</span>
-                  <span className="stat-card-value">{stats.total_users}</span>
+                  <span className="stat-card-value">
+                    {summary.total_registered > 0 ? summary.total_registered : stats.total_users}
+                  </span>
                   <span className="stat-card-sub">{stats.users_delta}</span>
                 </div>
               </div>
@@ -440,6 +544,7 @@ export default function AdminDashboard() {
                 className="stat-arrow-btn"
                 style={{ background: '#c9e3ff', color: '#165ec9' }}
                 aria-label="View users"
+                onClick={() => setActiveNav('Users')}
               >
                 <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                   <path d="M5 12h14M13 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
@@ -454,7 +559,9 @@ export default function AdminDashboard() {
                 </svg>
                 <div className="stat-card-info">
                   <span className="stat-card-label">Total Payments</span>
-                  <span className="stat-card-value">{stats.total_payments}</span>
+                  <span className="stat-card-value">
+                    {transactions.length > 0 ? transactions.length : stats.total_payments}
+                  </span>
                   <span className="stat-card-sub">{stats.payments_delta}</span>
                 </div>
               </div>
@@ -463,6 +570,7 @@ export default function AdminDashboard() {
                 className="stat-arrow-btn"
                 style={{ background: '#bcefc2', color: '#0f7a25' }}
                 aria-label="View payments"
+                onClick={() => setActiveNav('Payments')}
               >
                 <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                   <path d="M5 12h14M13 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
@@ -484,7 +592,9 @@ export default function AdminDashboard() {
                 </svg>
                 <div className="stat-card-info">
                   <span className="stat-card-label">Active Plans</span>
-                  <span className="stat-card-value">{stats.active_plans}</span>
+                  <span className="stat-card-value">
+                    {summary.paid_members > 0 ? summary.paid_members : stats.active_plans}
+                  </span>
                   <span className="stat-card-sub">{stats.plans_subtitle}</span>
                 </div>
               </div>
@@ -493,6 +603,7 @@ export default function AdminDashboard() {
                 className="stat-arrow-btn"
                 style={{ background: '#dcc5fc', color: '#6110d6' }}
                 aria-label="View active plans"
+                onClick={() => setActiveNav('Lock Settings')}
               >
                 <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                   <path d="M5 12h14M13 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
@@ -501,7 +612,323 @@ export default function AdminDashboard() {
             </div>
           </section>
 
-          {/* 2 Middle Panels */}
+          {/* 7 Live User & Subscription Summary Metrics */}
+          <section className="admin-summary-strip">
+            <div className="admin-mini-stat">
+              <div className="admin-mini-stat-val">{summary.total_registered}</div>
+              <div className="admin-mini-stat-label">Total Registered</div>
+            </div>
+            <div className="admin-mini-stat">
+              <div className="admin-mini-stat-val" style={{ color: '#15803d' }}>
+                {summary.active_users}
+              </div>
+              <div className="admin-mini-stat-label">Active Users</div>
+            </div>
+            <div className="admin-mini-stat">
+              <div className="admin-mini-stat-val" style={{ color: '#2563eb' }}>
+                {summary.free_trial_users}
+              </div>
+              <div className="admin-mini-stat-label">Free Trial Users</div>
+            </div>
+            <div className="admin-mini-stat">
+              <div className="admin-mini-stat-val" style={{ color: '#d97706' }}>
+                {summary.trial_expired_users}
+              </div>
+              <div className="admin-mini-stat-label">Trial Expired</div>
+            </div>
+            <div className="admin-mini-stat">
+              <div className="admin-mini-stat-val" style={{ color: '#0d7a29' }}>
+                {summary.paid_members}
+              </div>
+              <div className="admin-mini-stat-label">Paid Members</div>
+            </div>
+            <div className="admin-mini-stat">
+              <div className="admin-mini-stat-val" style={{ color: '#64748b' }}>
+                {summary.expired_members}
+              </div>
+              <div className="admin-mini-stat-label">Expired Members</div>
+            </div>
+            <div className="admin-mini-stat">
+              <div className="admin-mini-stat-val" style={{ color: '#dc2626' }}>
+                {summary.locked_users}
+              </div>
+              <div className="admin-mini-stat-label">Locked Users</div>
+            </div>
+          </section>
+
+          {/* Complete User Management & Lock/Unlock Control Table */}
+          <section className="admin-panel">
+            <div className="admin-panel-header">
+              <div className="admin-panel-title">
+                <svg width="23" height="23" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z" />
+                </svg>
+                <span>Registered Users &amp; Subscription Control ({registeredUsers.length})</span>
+              </div>
+              <button
+                type="button"
+                className={`btn-refresh ${refreshing ? 'spinning' : ''}`}
+                onClick={fetchData}
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
+                  <path d="M21 12a9 9 0 11-2.64-6.36L21 8" strokeLinecap="round" strokeLinejoin="round" />
+                  <path d="M21 3v5h-5" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                <span>Refresh</span>
+              </button>
+            </div>
+
+            <div className="admin-panel-body">
+              <div className="admin-table-wrap admin-scroll-table">
+                <table className="admin-table">
+                  <thead>
+                    <tr>
+                      <th className="col-left">Full Name &amp; Contact</th>
+                      <th>Method</th>
+                      <th>Registered</th>
+                      <th>Free Trial (Start / Expiry)</th>
+                      <th>Subscription (Start / Expiry)</th>
+                      <th>Payment</th>
+                      <th>Account Status</th>
+                      <th>Profile Lock &amp; Subscription Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {registeredUsers.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} style={{ padding: 22, color: '#64748b', fontWeight: 600 }}>
+                          No registered users yet. New Signups &amp; Google Logins will appear here in real time.
+                        </td>
+                      </tr>
+                    ) : (
+                      registeredUsers.map((u) => (
+                        <tr key={u.id}>
+                          <td className="col-left">
+                            <div style={{ fontWeight: 700 }}>{u.full_name}</div>
+                            <div style={{ fontSize: 12.5, color: '#475569' }}>{u.email}</div>
+                            <div style={{ fontSize: 12, color: '#64748b' }}>
+                              {u.mobile_number || 'No mobile'}
+                            </div>
+                          </td>
+                          <td>
+                            <span className={`admin-pill ${u.login_method === 'google' ? 'blue' : 'slate'}`}>
+                              {u.login_method}
+                            </span>
+                          </td>
+                          <td style={{ fontSize: 12.5 }}>{fmtDateTime(u.created_at)}</td>
+                          <td style={{ fontSize: 12 }}>
+                            <div>S: {fmtDateTime(u.trial_started_at)}</div>
+                            <div>E: {fmtDateTime(u.trial_expires_at)}</div>
+                          </td>
+                          <td style={{ fontSize: 12 }}>
+                            <div>S: {fmtDateTime(u.subscription_started_at)}</div>
+                            <div>E: {fmtDateTime(u.subscription_expires_at)}</div>
+                          </td>
+                          <td>
+                            <span className={`admin-pill ${u.payment_status === 'paid' ? 'green' : 'amber'}`}>
+                              {u.payment_status}
+                            </span>
+                          </td>
+                          <td>
+                            {u.is_locked ? (
+                              <span className="admin-pill red">Locked</span>
+                            ) : u.subscription_status === 'active' ? (
+                              <span className="admin-pill green">Paid Active</span>
+                            ) : u.subscription_status === 'trial' ? (
+                              <span className="admin-pill blue">Free Trial</span>
+                            ) : (
+                              <span className="admin-pill amber">
+                                {u.subscription_status.replace('_', ' ')}
+                              </span>
+                            )}
+                          </td>
+                          <td>
+                            <div className="admin-action-group">
+                              {u.is_locked ? (
+                                <button
+                                  type="button"
+                                  className="admin-act-btn unlock"
+                                  disabled={busyUserId === u.id}
+                                  onClick={() =>
+                                    handleAdminUserAction(u.id, 'unlock_user', `Unlocked ${u.email}`)
+                                  }
+                                >
+                                  Unlock Profile
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="admin-act-btn lock"
+                                  disabled={busyUserId === u.id}
+                                  onClick={() =>
+                                    handleAdminUserAction(u.id, 'lock_user', `Locked ${u.email}`)
+                                  }
+                                >
+                                  Lock Profile
+                                </button>
+                              )}
+
+                              <button
+                                type="button"
+                                className="admin-act-btn activate"
+                                disabled={busyUserId === u.id}
+                                onClick={() =>
+                                  handleAdminUserAction(
+                                    u.id,
+                                    'activate_subscription',
+                                    `Activated 30-Day Family Plan for ${u.email}`
+                                  )
+                                }
+                              >
+                                Activate 30d
+                              </button>
+
+                              <button
+                                type="button"
+                                className="admin-act-btn extend"
+                                disabled={busyUserId === u.id}
+                                onClick={() =>
+                                  handleAdminUserAction(
+                                    u.id,
+                                    'extend_subscription',
+                                    `Extended subscription +30d for ${u.email}`
+                                  )
+                                }
+                              >
+                                Extend +30d
+                              </button>
+
+                              <button
+                                type="button"
+                                className="admin-act-btn cancel"
+                                disabled={busyUserId === u.id}
+                                onClick={() =>
+                                  handleAdminUserAction(
+                                    u.id,
+                                    'cancel_subscription',
+                                    `Cancelled subscription for ${u.email}`
+                                  )
+                                }
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          {/* Payment Transactions & Subscription Audit History */}
+          <section className="admin-panels-grid">
+            <div className="admin-panel">
+              <div className="admin-panel-header">
+                <div className="admin-panel-title">
+                  <span>Verified Payment Transactions ({transactions.length})</span>
+                </div>
+              </div>
+              <div className="admin-panel-body">
+                <div className="admin-table-wrap admin-scroll-table">
+                  <table className="admin-table">
+                    <thead>
+                      <tr>
+                        <th className="col-left">User</th>
+                        <th>Plan</th>
+                        <th>Amount</th>
+                        <th>Order / Payment ID</th>
+                        <th>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {transactions.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} style={{ padding: 18, color: '#64748b' }}>
+                            No online payment transactions recorded yet.
+                          </td>
+                        </tr>
+                      ) : (
+                        transactions.map((t) => (
+                          <tr key={t.id}>
+                            <td className="col-left">
+                              <div style={{ fontWeight: 700 }}>{t.profiles?.full_name || 'User'}</div>
+                              <div style={{ fontSize: 12, color: '#64748b' }}>{t.profiles?.email}</div>
+                            </td>
+                            <td>{t.plan_name}</td>
+                            <td>₹{t.amount_inr}</td>
+                            <td style={{ fontSize: 11.5 }}>
+                              <div>{t.gateway_order_id}</div>
+                              <div style={{ color: '#64748b' }}>{t.gateway_payment_id || 'Pending'}</div>
+                            </td>
+                            <td>
+                              <span
+                                className={`admin-pill ${
+                                  t.status === 'verified' ? 'green' : t.status === 'failed' ? 'red' : 'amber'
+                                }`}
+                              >
+                                {t.status}
+                              </span>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <div className="admin-panel">
+              <div className="admin-panel-header">
+                <div className="admin-panel-title">
+                  <span>Subscription &amp; Lock Audit History ({history.length})</span>
+                </div>
+              </div>
+              <div className="admin-panel-body">
+                <div className="admin-table-wrap admin-scroll-table">
+                  <table className="admin-table">
+                    <thead>
+                      <tr>
+                        <th className="col-left">User</th>
+                        <th>Action</th>
+                        <th>By</th>
+                        <th className="col-left">Notes</th>
+                        <th>Time</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {history.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} style={{ padding: 18, color: '#64748b' }}>
+                            No audit history entries yet.
+                          </td>
+                        </tr>
+                      ) : (
+                        history.slice(0, 12).map((h) => (
+                          <tr key={h.id}>
+                            <td className="col-left" style={{ fontSize: 12.5 }}>
+                              {h.profiles?.email || '—'}
+                            </td>
+                            <td>
+                              <span className="admin-pill slate">{h.action.replace('_', ' ')}</span>
+                            </td>
+                            <td style={{ fontSize: 12 }}>{h.performed_by}</td>
+                            <td className="col-left" style={{ fontSize: 12 }}>{h.notes || '—'}</td>
+                            <td style={{ fontSize: 11.5 }}>{fmtDateTime(h.created_at)}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Existing 2 Middle Panels Preserved */}
           <section className="admin-panels-grid">
             {/* Demo User Management */}
             <div className="admin-panel">
@@ -578,7 +1005,7 @@ export default function AdminDashboard() {
                               <button
                                 type="button"
                                 className={`btn-lock-now ${row.is_locked ? 'is-locked' : ''}`}
-                                onClick={() => handleToggleLock(row)}
+                                onClick={() => handleToggleDemoLock(row)}
                               >
                                 <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
                                   <path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-3.1 0H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z" />
