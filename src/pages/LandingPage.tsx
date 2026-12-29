@@ -1,4 +1,5 @@
 import { useNavigate } from 'react-router-dom';
+import { assetUrl } from '../lib/assets';
 import './LandingPage.css';
 
 const CheckIcon = () => (
@@ -37,7 +38,7 @@ export default function LandingPage() {
         <div className="landing-container landing-nav">
           <a href="#top" className="landing-brand">
             <img
-              src="./assets/logo-shield.png"
+              src={assetUrl('logo-shield.png')}
               alt="Parental Control Guide"
               className="landing-brand-logo"
             />
@@ -152,7 +153,7 @@ export default function LandingPage() {
 
           <div className="landing-hero-right">
             <img
-              src="./assets/landing-hero-visual.png"
+              src={assetUrl('landing-hero-visual.png')}
               alt="Family using Parental Control Guide real-time monitoring"
               className="landing-hero-img"
             />
@@ -160,7 +161,7 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* Our Powerful Features */}
+      {/* Our Powerful Features — Live Screen First */}
       <section id="features" className="landing-features-section">
         <div className="landing-container">
           <div className="section-heading-lined">
@@ -168,47 +169,14 @@ export default function LandingPage() {
           </div>
 
           <div className="features-grid">
-            <div className="feature-card">
-              <div className="feature-icon-circle" style={{ background: '#1d7cf8' }}>
-                <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M20 2H4c-1.1 0-2 .9-2 2v13c0 1.1.9 2 2 2h3v3.5L11.5 19H20c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM8 11.5a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm4 0a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm4 0a1.5 1.5 0 110-3 1.5 1.5 0 010 3z" />
-                </svg>
-              </div>
-              <h3>Live SMS</h3>
-              <p>Read all incoming and outgoing SMS</p>
-            </div>
-
-            <div className="feature-card">
-              <div className="feature-icon-circle" style={{ background: '#f5820d' }}>
-                <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M21 5v14H3V5h18zm0-2H3a2 2 0 00-2 2v14a2 2 0 002 2h18a2 2 0 002-2V5a2 2 0 00-2-2zm-4.5 5.5a1.75 1.75 0 110 3.5 1.75 1.75 0 010-3.5zM5 17l4.5-6 3.5 4.5 2.5-3L19 17H5z" />
-                </svg>
-              </div>
-              <h3>Gallery</h3>
-              <p>View photos &amp; videos</p>
-            </div>
-
-            <div className="feature-card">
-              <div className="feature-icon-circle" style={{ background: '#e52230' }}>
-                <svg width="25" height="25" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M12 14a3 3 0 003-3V5a3 3 0 10-6 0v6a3 3 0 003 3zm5-3a1 1 0 10-2 0 3 3 0 01-6 0 1 1 0 10-2 0 5 5 0 004 4.9V19H9a1 1 0 100 2h6a1 1 0 100-2h-2v-3.1A5 5 0 0017 11z" />
-                </svg>
-              </div>
-              <h3>Call Recording</h3>
-              <p>Record important calls</p>
-            </div>
-
-            <div className="feature-card">
-              <div className="feature-icon-circle" style={{ background: '#17a538' }}>
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M6.62 10.79a15.05 15.05 0 006.59 6.59l2.2-2.2a1 1 0 011.01-.24c1.12.37 2.33.57 3.58.57a1 1 0 011 1V20a1 1 0 01-1 1C10.61 21 3 13.39 3 4a1 1 0 011-1h3.5a1 1 0 011 1c0 1.25.2 2.46.57 3.58a1 1 0 01-.25 1.01l-2.2 2.2z" />
-                </svg>
-              </div>
-              <h3>Call Logs</h3>
-              <p>Track call history</p>
-            </div>
-
-            <div className="feature-card">
+            <div
+              className="feature-card"
+              role="button"
+              tabIndex={0}
+              style={{ cursor: 'pointer' }}
+              onClick={() => navigate('/dashboard', { state: { feature: 'Live Screen' } })}
+              onKeyDown={(e) => e.key === 'Enter' && navigate('/dashboard', { state: { feature: 'Live Screen' } })}
+            >
               <div className="feature-icon-circle" style={{ background: '#7c2ae8' }}>
                 <svg width="25" height="25" viewBox="0 0 24 24" fill="currentColor">
                   <path d="M21 3H3a2 2 0 00-2 2v11a2 2 0 002 2h7v2H7v2h10v-2h-3v-2h7a2 2 0 002-2V5a2 2 0 00-2-2zm0 13H3V5h18v11z" />
@@ -218,7 +186,82 @@ export default function LandingPage() {
               <p>See real-time screen activity</p>
             </div>
 
-            <div className="feature-card">
+            <div
+              className="feature-card"
+              role="button"
+              tabIndex={0}
+              style={{ cursor: 'pointer' }}
+              onClick={() => navigate('/dashboard', { state: { feature: 'Live SMS' } })}
+              onKeyDown={(e) => e.key === 'Enter' && navigate('/dashboard', { state: { feature: 'Live SMS' } })}
+            >
+              <div className="feature-icon-circle" style={{ background: '#1d7cf8' }}>
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M20 2H4c-1.1 0-2 .9-2 2v13c0 1.1.9 2 2 2h3v3.5L11.5 19H20c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM8 11.5a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm4 0a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm4 0a1.5 1.5 0 110-3 1.5 1.5 0 010 3z" />
+                </svg>
+              </div>
+              <h3>Live SMS</h3>
+              <p>Read all incoming and outgoing SMS</p>
+            </div>
+
+            <div
+              className="feature-card"
+              role="button"
+              tabIndex={0}
+              style={{ cursor: 'pointer' }}
+              onClick={() => navigate('/dashboard', { state: { feature: 'Gallery' } })}
+              onKeyDown={(e) => e.key === 'Enter' && navigate('/dashboard', { state: { feature: 'Gallery' } })}
+            >
+              <div className="feature-icon-circle" style={{ background: '#f5820d' }}>
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M21 5v14H3V5h18zm0-2H3a2 2 0 00-2 2v14a2 2 0 002 2h18a2 2 0 002-2V5a2 2 0 00-2-2zm-4.5 5.5a1.75 1.75 0 110 3.5 1.75 1.75 0 010-3.5zM5 17l4.5-6 3.5 4.5 2.5-3L19 17H5z" />
+                </svg>
+              </div>
+              <h3>Gallery</h3>
+              <p>View photos &amp; videos</p>
+            </div>
+
+            <div
+              className="feature-card"
+              role="button"
+              tabIndex={0}
+              style={{ cursor: 'pointer' }}
+              onClick={() => navigate('/dashboard', { state: { feature: 'Call Recording' } })}
+              onKeyDown={(e) => e.key === 'Enter' && navigate('/dashboard', { state: { feature: 'Call Recording' } })}
+            >
+              <div className="feature-icon-circle" style={{ background: '#e52230' }}>
+                <svg width="25" height="25" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M12 14a3 3 0 003-3V5a3 3 0 10-6 0v6a3 3 0 003 3zm5-3a1 1 0 10-2 0 3 3 0 01-6 0 1 1 0 10-2 0 5 5 0 004 4.9V19H9a1 1 0 100 2h6a1 1 0 100-2h-2v-3.1A5 5 0 0017 11z" />
+                </svg>
+              </div>
+              <h3>Call Recording</h3>
+              <p>Record important calls</p>
+            </div>
+
+            <div
+              className="feature-card"
+              role="button"
+              tabIndex={0}
+              style={{ cursor: 'pointer' }}
+              onClick={() => navigate('/dashboard', { state: { feature: 'Call Logs' } })}
+              onKeyDown={(e) => e.key === 'Enter' && navigate('/dashboard', { state: { feature: 'Call Logs' } })}
+            >
+              <div className="feature-icon-circle" style={{ background: '#17a538' }}>
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M6.62 10.79a15.05 15.05 0 006.59 6.59l2.2-2.2a1 1 0 011.01-.24c1.12.37 2.33.57 3.58.57a1 1 0 011 1V20a1 1 0 01-1 1C10.61 21 3 13.39 3 4a1 1 0 011-1h3.5a1 1 0 011 1c0 1.25.2 2.46.57 3.58a1 1 0 01-.25 1.01l-2.2 2.2z" />
+                </svg>
+              </div>
+              <h3>Call Logs</h3>
+              <p>Track call history</p>
+            </div>
+
+            <div
+              className="feature-card"
+              role="button"
+              tabIndex={0}
+              style={{ cursor: 'pointer' }}
+              onClick={() => navigate('/dashboard', { state: { feature: 'Keyboard Logger' } })}
+              onKeyDown={(e) => e.key === 'Enter' && navigate('/dashboard', { state: { feature: 'Keyboard Logger' } })}
+            >
               <div className="feature-icon-circle" style={{ background: '#2563eb' }}>
                 <svg width="25" height="25" viewBox="0 0 24 24" fill="currentColor">
                   <path d="M20 5H4a2 2 0 00-2 2v10a2 2 0 002 2h16a2 2 0 002-2V7a2 2 0 00-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-3 0h2v2H5v-2zm0-3h2v2H5V8zm11 9H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z" />
@@ -314,7 +357,7 @@ export default function LandingPage() {
                   </button>
                 </div>
 
-                {/* Family Plan */}
+                {/* Family Plan — Updated to ₹1,599 with enhanced features */}
                 <div className="pricing-card">
                   <div className="pricing-card-top">
                     <div className="pricing-icon-circle" style={{ background: '#dbeafe' }}>
@@ -328,7 +371,7 @@ export default function LandingPage() {
                     </div>
                   </div>
                   <div className="pricing-amount-row">
-                    <span className="pricing-amount">₹3,999</span>
+                    <span className="pricing-amount">₹1,599</span>
                     <span className="pricing-period">/month</span>
                   </div>
                   <ul className="pricing-perks">
@@ -338,7 +381,15 @@ export default function LandingPage() {
                     </li>
                     <li>
                       <GreenTick />
-                      <span>24x7 Support</span>
+                      <span>Live Screen &amp; Instant Alerts</span>
+                    </li>
+                    <li>
+                      <GreenTick />
+                      <span>Calls, SMS &amp; Gallery Access</span>
+                    </li>
+                    <li>
+                      <GreenTick />
+                      <span>24x7 Priority Support</span>
                     </li>
                   </ul>
                   <button
@@ -381,7 +432,7 @@ export default function LandingPage() {
 
                 <div className="why-choose-badge-wrap">
                   <img
-                    src="./assets/why-choose-badge.png"
+                    src={assetUrl('why-choose-badge.png')}
                     alt="Your Child's Safety Our Priority"
                     className="why-choose-badge-img"
                   />
@@ -397,7 +448,7 @@ export default function LandingPage() {
         <div className="landing-container dashboard-preview-grid">
           <div className="dashboard-mockup-wrap">
             <img
-              src="./assets/landing-dashboard-mockup.png"
+              src={assetUrl('landing-dashboard-mockup.png')}
               alt="Smart Dashboard Preview"
               className="dashboard-mockup-img"
             />
@@ -435,7 +486,7 @@ export default function LandingPage() {
         <div className="landing-container footer-top">
           <div className="footer-brand">
             <img
-              src="./assets/logo-shield.png"
+              src={assetUrl('logo-shield.png')}
               alt="Parental Control Guide"
               className="footer-brand-logo"
             />

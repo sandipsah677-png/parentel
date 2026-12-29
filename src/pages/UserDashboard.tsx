@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useState, type FormEvent } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { assetUrl } from '../lib/assets';
 import { supabase, type UserDeviceRow } from '../lib/supabase';
 import './UserDashboard.css';
 
@@ -12,10 +13,73 @@ const DEFAULT_DEVICE: UserDeviceRow = {
   added_on: '28 Dec 2027',
 };
 
+const FEATURE_PREVIEWS: Record<string, { badge: string; items: { label: string; value: string }[] }> = {
+  'Live Screen': {
+    badge: 'Live Stream Active',
+    items: [
+      { label: 'Active App', value: 'YouTube Kids' },
+      { label: 'Screen Resolution', value: '1080 × 2400 (HD)' },
+      { label: 'Battery & Network', value: '84% • Wi-Fi Connected' },
+      { label: 'Last Frame Sync', value: 'Just now' },
+    ],
+  },
+  'Live SMS': {
+    badge: 'Real-Time Sync',
+    items: [
+      { label: 'School Bus Alert', value: 'Arriving in 10 mins • 08:15 AM' },
+      { label: 'Tuition Teacher', value: 'Homework submitted • 04:40 PM' },
+      { label: 'Total Synced Today', value: '14 Messages' },
+    ],
+  },
+  Gallery: {
+    badge: 'Protected Backup',
+    items: [
+      { label: 'Recent Photos', value: '24 New Photos Today' },
+      { label: 'Recent Videos', value: '3 Short Clips' },
+      { label: 'Storage Sync', value: 'Up to Date' },
+    ],
+  },
+  'Call Recording': {
+    badge: 'Auto Recording On',
+    items: [
+      { label: 'Mom (Incoming)', value: '04m 18s • 02:10 PM' },
+      { label: 'Dad (Outgoing)', value: '02m 45s • 05:30 PM' },
+      { label: 'Saved Recordings', value: '38 Clips' },
+    ],
+  },
+  'Call Logs': {
+    badge: 'Live Call History',
+    items: [
+      { label: 'Incoming Calls', value: '12 Today' },
+      { label: 'Outgoing Calls', value: '8 Today' },
+      { label: 'Missed Calls', value: '1 Today' },
+    ],
+  },
+  'Keyboard Logger': {
+    badge: 'Safe Search Monitor',
+    items: [
+      { label: 'Browser Search', value: 'science project solar system' },
+      { label: 'Notes App', value: 'Math chapter 5 revision' },
+      { label: 'Safety Status', value: 'No flagged keywords' },
+    ],
+  },
+};
+
 export default function UserDashboard() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [activeNav, setActiveNav] = useState('Dashboard');
-  const [device, setDevice] = useState<UserDeviceRow>(DEFAULT_DEVICE);
+  const [devices, setDevices] = useState<UserDeviceRow[]>([DEFAULT_DEVICE]);
+  const [deviceIdx, setDeviceIdx] = useState(0);
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [newDeviceName, setNewDeviceName] = useState('');
+  const [newDeviceType, setNewDeviceType] = useState('Android Phone');
+  const [savingDevice, setSavingDevice] = useState(false);
+  const [activeFeatureModal, setActiveFeatureModal] = useState<string | null>(
+    (location.state as { feature?: string } | null)?.feature || null
+  );
+
+  const device = devices[deviceIdx] || DEFAULT_DEVICE;
 
   useEffect(() => {
     let active = true;
@@ -23,16 +87,50 @@ export default function UserDashboard() {
       .from('user_devices')
       .select('*')
       .order('id', { ascending: true })
-      .limit(1)
       .then(({ data }) => {
         if (active && data && data.length > 0) {
-          setDevice(data[0] as UserDeviceRow);
+          setDevices(data as UserDeviceRow[]);
         }
       });
     return () => {
       active = false;
     };
   }, []);
+
+  const handleAddDevice = async (e: FormEvent) => {
+    e.preventDefault();
+    const trimmed = newDeviceName.trim();
+    if (!trimmed) return;
+    setSavingDevice(true);
+    const today = new Date().toLocaleDateString('en-GB', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+
+    const { data, error } = await supabase
+      .from('user_devices')
+      .insert({
+        owner_name: 'Sandeep Sah',
+        device_name: trimmed,
+        status: 'Online',
+        device_type: newDeviceType,
+        added_on: today,
+      })
+      .select()
+      .single();
+
+    setSavingDevice(false);
+    if (!error && data) {
+      setDevices((prev) => {
+        const next = [...prev, data as UserDeviceRow];
+        setDeviceIdx(next.length - 1);
+        return next;
+      });
+      setNewDeviceName('');
+      setShowAddModal(false);
+    }
+  };
 
   const navItems = [
     {
@@ -119,7 +217,7 @@ export default function UserDashboard() {
       <aside className="user-sidebar">
         <div className="user-sidebar-brand">
           <img
-            src="./assets/logo-shield.png"
+            src={assetUrl('logo-shield.png')}
             alt="Parental Control Guide"
             className="user-sidebar-logo"
           />
@@ -131,7 +229,7 @@ export default function UserDashboard() {
 
         <div className="user-profile-box">
           <img
-            src="./assets/avatar-sandeep.png"
+            src={assetUrl('avatar-sandeep.png')}
             alt="Sandeep Sah"
             className="user-profile-avatar"
           />
@@ -157,6 +255,9 @@ export default function UserDashboard() {
                   navigate('/');
                 } else {
                   setActiveNav(item.label);
+                  if (item.label === 'Gallery' || item.label === 'Call Logs') {
+                    setActiveFeatureModal(item.label);
+                  }
                 }
               }}
             >
@@ -169,7 +270,7 @@ export default function UserDashboard() {
         <div className="user-sidebar-footer">
           <div className="user-safe-card">
             <img
-              src="./assets/logo-shield.png"
+              src={assetUrl('logo-shield.png')}
               alt="Shield"
               style={{ width: 34, height: 38, objectFit: 'contain' }}
             />
@@ -195,7 +296,7 @@ export default function UserDashboard() {
 
           <button type="button" className="topbar-profile-btn">
             <img
-              src="./assets/avatar-sandeep.png"
+              src={assetUrl('avatar-sandeep.png')}
               alt="Sandeep Sah"
               className="topbar-avatar"
             />
@@ -214,7 +315,7 @@ export default function UserDashboard() {
           </div>
           <div className="user-welcome-visual-wrap">
             <img
-              src="./assets/user-welcome-visual.png"
+              src={assetUrl('user-welcome-visual.png')}
               alt="Parental Control Guide family safety"
               className="user-welcome-visual"
             />
@@ -234,7 +335,11 @@ export default function UserDashboard() {
                   </svg>
                   <span>My Devices</span>
                 </div>
-                <button type="button" className="btn-add-device">
+                <button
+                  type="button"
+                  className="btn-add-device"
+                  onClick={() => setShowAddModal(true)}
+                >
                   <span style={{ fontSize: 18, lineHeight: 1 }}>+</span>
                   <span>Add Device</span>
                 </button>
@@ -242,8 +347,8 @@ export default function UserDashboard() {
 
               <div className="my-devices-body">
                 <img
-                  src="./assets/device-phone.png"
-                  alt="First Device"
+                  src={assetUrl('device-phone.png')}
+                  alt={device.device_name}
                   className="device-phone-img"
                 />
 
@@ -256,7 +361,9 @@ export default function UserDashboard() {
                     <button
                       type="button"
                       className="device-arrow-circle"
-                      aria-label="Open device details"
+                      aria-label="Next device"
+                      title={devices.length > 1 ? `Switch device (${deviceIdx + 1}/${devices.length})` : 'Device details'}
+                      onClick={() => setDeviceIdx((prev) => (prev + 1) % devices.length)}
                     >
                       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
                         <path d="M5 12h14M13 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
@@ -264,7 +371,11 @@ export default function UserDashboard() {
                     </button>
                   </div>
 
-                  <button type="button" className="btn-live-screen">
+                  <button
+                    type="button"
+                    className="btn-live-screen"
+                    onClick={() => setActiveFeatureModal('Live Screen')}
+                  >
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
                       <path d="M6 4l15 8-15 8V4z" />
                     </svg>
@@ -300,7 +411,11 @@ export default function UserDashboard() {
                   </svg>
                   <span>Quick Features</span>
                 </div>
-                <button type="button" className="btn-view-all">
+                <button
+                  type="button"
+                  className="btn-view-all"
+                  onClick={() => setActiveFeatureModal('Live Screen')}
+                >
                   <span>View All</span>
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
                     <path d="M5 12h14M13 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
@@ -309,7 +424,11 @@ export default function UserDashboard() {
               </div>
 
               <div className="quick-features-body">
-                <button type="button" className="quick-feature-tile">
+                <button
+                  type="button"
+                  className="quick-feature-tile"
+                  onClick={() => setActiveFeatureModal('Live SMS')}
+                >
                   <div className="qf-icon-wrap qf-icon-circle" style={{ background: '#1d7cf8' }}>
                     <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor">
                       <path d="M20 2H4c-1.1 0-2 .9-2 2v13c0 1.1.9 2 2 2h3v3.5L11.5 19H20c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM8 11.5a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm4 0a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm4 0a1.5 1.5 0 110-3 1.5 1.5 0 010 3z" />
@@ -318,7 +437,11 @@ export default function UserDashboard() {
                   <span className="quick-feature-label">Live SMS</span>
                 </button>
 
-                <button type="button" className="quick-feature-tile">
+                <button
+                  type="button"
+                  className="quick-feature-tile"
+                  onClick={() => setActiveFeatureModal('Gallery')}
+                >
                   <div className="qf-icon-wrap qf-icon-rounded" style={{ background: '#19b33b' }}>
                     <svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor">
                       <path d="M16.5 7a2 2 0 110 4 2 2 0 010-4zM4 18l5-6.5 3.5 4.5 2.5-3L20 18H4z" />
@@ -327,7 +450,11 @@ export default function UserDashboard() {
                   <span className="quick-feature-label">Gallery</span>
                 </button>
 
-                <button type="button" className="quick-feature-tile">
+                <button
+                  type="button"
+                  className="quick-feature-tile"
+                  onClick={() => setActiveFeatureModal('Call Recording')}
+                >
                   <div className="qf-icon-wrap qf-icon-circle" style={{ background: '#ef3340' }}>
                     <svg width="27" height="27" viewBox="0 0 24 24" fill="currentColor">
                       <path d="M12 14a3 3 0 003-3V5a3 3 0 10-6 0v6a3 3 0 003 3zm5-3a1 1 0 10-2 0 3 3 0 01-6 0 1 1 0 10-2 0 5 5 0 004 4.9V19H9a1 1 0 100 2h6a1 1 0 100-2h-2v-3.1A5 5 0 0017 11z" />
@@ -336,7 +463,11 @@ export default function UserDashboard() {
                   <span className="quick-feature-label">Call Recording</span>
                 </button>
 
-                <button type="button" className="quick-feature-tile">
+                <button
+                  type="button"
+                  className="quick-feature-tile"
+                  onClick={() => setActiveFeatureModal('Call Logs')}
+                >
                   <div className="qf-icon-wrap qf-icon-circle" style={{ background: '#19b33b' }}>
                     <svg width="27" height="27" viewBox="0 0 24 24" fill="currentColor">
                       <path d="M6.62 10.79a15.05 15.05 0 006.59 6.59l2.2-2.2a1 1 0 011.01-.24c1.12.37 2.33.57 3.58.57a1 1 0 011 1V20a1 1 0 01-1 1C10.61 21 3 13.39 3 4a1 1 0 011-1h3.5a1 1 0 011 1c0 1.25.2 2.46.57 3.58a1 1 0 01-.25 1.01l-2.2 2.2z" />
@@ -345,7 +476,11 @@ export default function UserDashboard() {
                   <span className="quick-feature-label">Call Logs</span>
                 </button>
 
-                <button type="button" className="quick-feature-tile">
+                <button
+                  type="button"
+                  className="quick-feature-tile"
+                  onClick={() => setActiveFeatureModal('Keyboard Logger')}
+                >
                   <div className="qf-icon-wrap qf-icon-rounded" style={{ background: '#7c2ae8' }}>
                     <svg width="29" height="29" viewBox="0 0 24 24" fill="currentColor">
                       <path d="M20 5H4a2 2 0 00-2 2v10a2 2 0 002 2h16a2 2 0 002-2V7a2 2 0 00-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-3 0h2v2H5v-2zm0-3h2v2H5V8zm11 9H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z" />
@@ -405,6 +540,110 @@ export default function UserDashboard() {
           </section>
         </main>
       </div>
+
+      {/* Add Device Modal */}
+      {showAddModal && (
+        <div className="pcg-modal-backdrop" onClick={() => setShowAddModal(false)}>
+          <div className="pcg-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="pcg-modal-header">
+              <h3>Add New Device</h3>
+              <button
+                type="button"
+                className="pcg-modal-close"
+                onClick={() => setShowAddModal(false)}
+                aria-label="Close"
+              >
+                ×
+              </button>
+            </div>
+            <form className="pcg-modal-body" onSubmit={handleAddDevice}>
+              <div className="pcg-field">
+                <label htmlFor="device-name">Device Name</label>
+                <input
+                  id="device-name"
+                  type="text"
+                  placeholder="e.g. Aarav's Phone"
+                  value={newDeviceName}
+                  onChange={(e) => setNewDeviceName(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="pcg-field">
+                <label htmlFor="device-type">Device Type</label>
+                <select
+                  id="device-type"
+                  value={newDeviceType}
+                  onChange={(e) => setNewDeviceType(e.target.value)}
+                >
+                  <option value="Android Phone">Android Phone</option>
+                  <option value="Android Tablet">Android Tablet</option>
+                  <option value="iPhone">iPhone</option>
+                </select>
+              </div>
+              <div className="pcg-modal-actions">
+                <button
+                  type="button"
+                  className="pcg-btn-cancel"
+                  onClick={() => setShowAddModal(false)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="pcg-btn-submit"
+                  disabled={savingDevice}
+                >
+                  {savingDevice ? 'Saving...' : 'Save Device'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Feature Preview Modal */}
+      {activeFeatureModal && FEATURE_PREVIEWS[activeFeatureModal] && (
+        <div className="pcg-modal-backdrop" onClick={() => setActiveFeatureModal(null)}>
+          <div className="pcg-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="pcg-modal-header">
+              <h3>{activeFeatureModal} — {device.device_name}</h3>
+              <button
+                type="button"
+                className="pcg-modal-close"
+                onClick={() => setActiveFeatureModal(null)}
+                aria-label="Close"
+              >
+                ×
+              </button>
+            </div>
+            <div className="pcg-modal-body">
+              <div>
+                <span className="pcg-live-badge">
+                  <span className="online-dot" style={{ width: 8, height: 8 }} />
+                  {FEATURE_PREVIEWS[activeFeatureModal].badge}
+                </span>
+              </div>
+              <div className="pcg-live-preview-box">
+                {FEATURE_PREVIEWS[activeFeatureModal].items.map((row) => (
+                  <div key={row.label} className="pcg-live-row">
+                    <strong>{row.label}</strong>
+                    <span>{row.value}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="pcg-modal-actions">
+                <button
+                  type="button"
+                  className="pcg-btn-submit"
+                  onClick={() => setActiveFeatureModal(null)}
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

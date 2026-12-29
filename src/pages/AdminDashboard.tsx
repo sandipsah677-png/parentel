@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { assetUrl } from '../lib/assets';
 import {
   supabase,
   type AdminStats,
@@ -216,7 +217,7 @@ export default function AdminDashboard() {
       <aside className="admin-sidebar">
         <div className="admin-sidebar-brand">
           <img
-            src="./assets/logo-shield.png"
+            src={assetUrl('logo-shield.png')}
             alt="Parental Control Guide"
             className="admin-sidebar-logo"
           />
@@ -306,7 +307,7 @@ export default function AdminDashboard() {
 
             <button type="button" className="admin-profile-btn">
               <img
-                src="./assets/avatar-admin.png"
+                src={assetUrl('avatar-admin.png')}
                 alt="Super Admin"
                 className="admin-avatar"
               />
@@ -595,7 +596,7 @@ export default function AdminDashboard() {
 
             <div className="admin-bottom-family-wrap">
               <img
-                src="./assets/admin-banner-family.png"
+                src={assetUrl('admin-banner-family.png')}
                 alt="Happy family"
                 className="admin-bottom-family-img"
               />
