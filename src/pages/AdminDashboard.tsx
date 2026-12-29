@@ -612,7 +612,7 @@ export default function AdminDashboard() {
             </div>
           </section>
 
-          {/* 7 Live User & Subscription Summary Metrics */}
+          {/* 5 Live User & Subscription Summary Metrics */}
           <section className="admin-summary-strip">
             <div className="admin-mini-stat">
               <div className="admin-mini-stat-val">{summary.total_registered}</div>
@@ -623,18 +623,6 @@ export default function AdminDashboard() {
                 {summary.active_users}
               </div>
               <div className="admin-mini-stat-label">Active Users</div>
-            </div>
-            <div className="admin-mini-stat">
-              <div className="admin-mini-stat-val" style={{ color: '#2563eb' }}>
-                {summary.free_trial_users}
-              </div>
-              <div className="admin-mini-stat-label">Free Trial Users</div>
-            </div>
-            <div className="admin-mini-stat">
-              <div className="admin-mini-stat-val" style={{ color: '#d97706' }}>
-                {summary.trial_expired_users}
-              </div>
-              <div className="admin-mini-stat-label">Trial Expired</div>
             </div>
             <div className="admin-mini-stat">
               <div className="admin-mini-stat-val" style={{ color: '#0d7a29' }}>
@@ -684,9 +672,7 @@ export default function AdminDashboard() {
                   <thead>
                     <tr>
                       <th className="col-left">Full Name &amp; Contact</th>
-                      <th>Method</th>
                       <th>Registered</th>
-                      <th>Free Trial (Start / Expiry)</th>
                       <th>Subscription (Start / Expiry)</th>
                       <th>Payment</th>
                       <th>Account Status</th>
@@ -696,8 +682,8 @@ export default function AdminDashboard() {
                   <tbody>
                     {registeredUsers.length === 0 ? (
                       <tr>
-                        <td colSpan={8} style={{ padding: 22, color: '#64748b', fontWeight: 600 }}>
-                          No registered users yet. New Signups &amp; Google Logins will appear here in real time.
+                        <td colSpan={6} style={{ padding: 22, color: '#64748b', fontWeight: 600 }}>
+                          No registered users yet. New Signups will appear here in real time.
                         </td>
                       </tr>
                     ) : (
@@ -710,16 +696,7 @@ export default function AdminDashboard() {
                               {u.mobile_number || 'No mobile'}
                             </div>
                           </td>
-                          <td>
-                            <span className={`admin-pill ${u.login_method === 'google' ? 'blue' : 'slate'}`}>
-                              {u.login_method}
-                            </span>
-                          </td>
                           <td style={{ fontSize: 12.5 }}>{fmtDateTime(u.created_at)}</td>
-                          <td style={{ fontSize: 12 }}>
-                            <div>S: {fmtDateTime(u.trial_started_at)}</div>
-                            <div>E: {fmtDateTime(u.trial_expires_at)}</div>
-                          </td>
                           <td style={{ fontSize: 12 }}>
                             <div>S: {fmtDateTime(u.subscription_started_at)}</div>
                             <div>E: {fmtDateTime(u.subscription_expires_at)}</div>
@@ -734,12 +711,8 @@ export default function AdminDashboard() {
                               <span className="admin-pill red">Locked</span>
                             ) : u.subscription_status === 'active' ? (
                               <span className="admin-pill green">Paid Active</span>
-                            ) : u.subscription_status === 'trial' ? (
-                              <span className="admin-pill blue">Free Trial</span>
                             ) : (
-                              <span className="admin-pill amber">
-                                {u.subscription_status.replace('_', ' ')}
-                              </span>
+                              <span className="admin-pill amber">Inactive / Unpaid</span>
                             )}
                           </td>
                           <td>

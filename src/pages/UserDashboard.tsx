@@ -66,14 +66,6 @@ const FEATURE_PREVIEWS: Record<string, { badge: string; items: { label: string; 
   },
 };
 
-function formatCountdown(totalSec: number): string {
-  const s = Math.max(0, totalSec);
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const sec = s % 60;
-  return `${String(h).padStart(2, '0')}h : ${String(m).padStart(2, '0')}m : ${String(sec).padStart(2, '0')}s`;
-}
-
 function formatDate(iso: string | null | undefined): string {
   if (!iso) return '—';
   return new Date(iso).toLocaleDateString('en-IN', {
@@ -86,7 +78,7 @@ function formatDate(iso: string | null | undefined): string {
 export default function UserDashboard() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { session, profile, accessState, loading, refreshAccessState, signOut } = useAuth();
+  const { session, profile, accessState, loading, signOut } = useAuth();
   const [activeNav, setActiveNav] = useState('Dashboard');
   const [devices, setDevices] = useState<UserDeviceRow[]>([DEFAULT_DEVICE]);
   const [deviceIdx, setDeviceIdx] = useState(0);
@@ -94,14 +86,13 @@ export default function UserDashboard() {
   const [newDeviceName, setNewDeviceName] = useState('');
   const [newDeviceType, setNewDeviceType] = useState('Android Phone');
   const [savingDevice, setSavingDevice] = useState(false);
-  const [remainingSec, setRemainingSec] = useState<number>(0);
   const [activeFeatureModal, setActiveFeatureModal] = useState<string | null>(
     (location.state as { feature?: string } | null)?.feature || null
   );
 
   const device = devices[deviceIdx] || DEFAULT_DEVICE;
 
-  // Enforce Auth, Expiry Redirect & Server-Side Trial Timer
+  // Enforce Auth & Subscription Expiry Redirect
   useEffect(() => {
     if (loading) return;
     if (!session) {
@@ -113,31 +104,6 @@ export default function UserDashboard() {
       navigate('/subscription');
     }
   }, [loading, session, accessState, navigate]);
-
-  useEffect(() => {
-    if (accessState?.access_state === 'trial') {
-      setRemainingSec(accessState.trial_remaining_seconds ?? 0);
-    }
-  }, [accessState]);
-
-  useEffect(() => {
-    if (accessState?.access_state !== 'trial') return;
-    const id = window.setInterval(() => {
-      setRemainingSec((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(id);
-          refreshAccessState().then((next) => {
-            if (next && !next.has_premium_access) {
-              navigate('/subscription');
-            }
-          });
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [accessState?.access_state, refreshAccessState, navigate]);
 
   useEffect(() => {
     let active = true;
@@ -202,20 +168,14 @@ export default function UserDashboard() {
 
   const displayName = profile?.full_name || 'Sandeep Sah';
   const planBadgeText =
-    accessState?.access_state === 'active'
-      ? 'Family Plan'
-      : accessState?.access_state === 'admin'
-      ? 'Admin Access'
-      : '2 Hr Free Trial';
+    accessState?.access_state === 'admin' ? 'Admin Access' : 'Family Plan';
 
   const accountStatusLabel =
     accessState?.access_state === 'active'
       ? 'Active (Paid Member)'
-      : accessState?.access_state === 'trial'
-      ? 'Active (Free Trial)'
       : accessState?.access_state === 'admin'
       ? 'Admin Active'
-      : 'Restricted';
+      : 'Active';
 
   const handleAddDevice = async (e: FormEvent) => {
     e.preventDefault();
@@ -645,7 +605,7 @@ export default function UserDashboard() {
                 </div>
                 <div className="membership-item">
                   <span className="membership-item-label">Mobile Number</span>
-                  <span className="membership-item-val">{profile?.mobile_number || 'Google Account'}</span>
+                  <span className="membership-item-val">{profile?.mobile_number || '—'}</span>
                 </div>
                 <div className="membership-item">
                   <span className="membership-item-label">Account Status</span>
@@ -654,51 +614,41 @@ export default function UserDashboard() {
                   </span>
                 </div>
                 <div className="membership-item">
-                  <span className="membership-item-label">Free Trial Remaining</span>
-                  <span className="membership-item-val membership-timer-val">
-                    {accessState?.access_state === 'trial'
-                      ? formatCountdown(remainingSec)
-                      : accessState?.access_state === 'active'
-                      ? 'Upgraded to Paid'
-                      : '00h : 00m : 00s'}
-                  </span>
-                </div>
-                <div className="membership-item">
                   <span className="membership-item-label">Subscription Plan</span>
                   <span className="membership-item-val">
-                    {profile?.subscription_plan || '2 Hours Free Trial'}
+                    {profile?.subscription_plan || 'Family Plan'}
                   </span>
                 </div>
                 <div className="membership-item">
                   <span className="membership-item-label">Subscription Status</span>
                   <span className="membership-item-val" style={{ textTransform: 'capitalize' }}>
-                    {profile?.subscription_status?.replace('_', ' ') || 'Trial'}
+                    {profile?.subscription_status?.replace('_', ' ') || 'Active'}
+                  </span>
+                </div>
+                <div className="membership-item">
+                  <span className="membership-item-label">Payment Status</span>
+                  <span className="membership-item-val" style={{ textTransform: 'capitalize' }}>
+                    {profile?.payment_status || 'Paid'}
                   </span>
                 </div>
                 <div className="membership-item">
                   <span className="membership-item-label">Subscription Expiry Date</span>
                   <span className="membership-item-val">
-                    {profile?.subscription_expires_at
-                      ? formatDate(profile.subscription_expires_at)
-                      : formatDate(profile?.trial_expires_at)}
+                    {formatDate(profile?.subscription_expires_at)}
                   </span>
                 </div>
               </div>
 
               <div className="membership-footer-bar">
                 <span style={{ fontSize: 14, fontWeight: 600, color: '#0b4f20' }}>
-                  {accessState?.access_state === 'trial'
-                    ? 'Enjoying your 2-Hour Free Trial? Upgrade anytime to Family Plan (₹1,500 / 30 Days).'
-                    : 'Family Plan (₹1,500 / 30 Days) — Renew anytime to keep uninterrupted child safety.'}
+                  Family Plan (₹1,500 / 30 Days) — Renew anytime to keep uninterrupted child safety.
                 </span>
                 <button
                   type="button"
                   className="btn-renew-membership"
                   onClick={() => navigate('/subscription')}
                 >
-                  {accessState?.access_state === 'trial'
-                    ? 'Buy Family Plan — ₹1,500'
-                    : 'Renew Membership — ₹1,500'}
+                  Renew Membership — ₹1,500
                 </button>
               </div>
             </div>

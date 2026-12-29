@@ -198,7 +198,7 @@ export default function SubscriptionPage() {
 
         {state === 'trial_expired' && (
           <div className="sub-alert-banner">
-            Your 2-Hour Free Trial has expired. Activate the Family Plan (₹1,500 / 30 Days) to continue using all Premium features.
+            Activate the Family Plan (₹1,500 / 30 Days) to unlock all Premium Parental Control features.
           </div>
         )}
 

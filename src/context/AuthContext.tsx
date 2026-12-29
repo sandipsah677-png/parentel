@@ -20,7 +20,6 @@ interface AuthContextValue {
   accessState: AccessStateResponse | null;
   loading: boolean;
   refreshAccessState: () => Promise<AccessStateResponse | null>;
-  signInWithGoogle: () => Promise<{ error: string | null }>;
   signOut: () => Promise<void>;
 }
 
@@ -79,21 +78,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [refreshAccessState]);
 
-  const signInWithGoogle = useCallback(async () => {
-    const redirectTo = `${window.location.origin}${import.meta.env.BASE_URL}dashboard`;
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: {
-        redirectTo,
-        queryParams: {
-          prompt: 'select_account',
-          access_type: 'offline',
-        },
-      },
-    });
-    return { error: error ? error.message : null };
-  }, []);
-
   const signOut = useCallback(async () => {
     await supabase.auth.signOut();
     setSession(null);
@@ -110,7 +94,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         accessState,
         loading,
         refreshAccessState,
-        signInWithGoogle,
         signOut,
       }}
     >
