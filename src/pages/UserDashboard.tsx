@@ -66,15 +66,6 @@ const FEATURE_PREVIEWS: Record<string, { badge: string; items: { label: string; 
   },
 };
 
-function formatDate(iso: string | null | undefined): string {
-  if (!iso) return '—';
-  return new Date(iso).toLocaleDateString('en-IN', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
-}
-
 export default function UserDashboard() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -169,13 +160,6 @@ export default function UserDashboard() {
   const displayName = profile?.full_name || 'Sandeep Sah';
   const planBadgeText =
     accessState?.access_state === 'admin' ? 'Admin Access' : 'Family Plan';
-
-  const accountStatusLabel =
-    accessState?.access_state === 'active'
-      ? 'Active (Paid Member)'
-      : accessState?.access_state === 'admin'
-      ? 'Admin Active'
-      : 'Active';
 
   const handleAddDevice = async (e: FormEvent) => {
     e.preventDefault();
@@ -574,85 +558,6 @@ export default function UserDashboard() {
               </div>
             </section>
           </div>
-
-          {/* Membership & Subscription Status Section */}
-          <section className="dash-panel">
-            <div className="dash-panel-header">
-              <div className="dash-panel-title">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="#facc15">
-                  <path d="M3 18h18v2H3v-2zm0-2l2-9 4.5 4L12 5l2.5 6L19 7l2 9H3z" />
-                </svg>
-                <span>Membership &amp; Account Details</span>
-              </div>
-              <button
-                type="button"
-                className="btn-view-all"
-                onClick={() => navigate('/subscription')}
-              >
-                <span>Renew / Upgrade</span>
-              </button>
-            </div>
-
-            <div className="membership-panel-body">
-              <div className="membership-grid">
-                <div className="membership-item">
-                  <span className="membership-item-label">Account Name</span>
-                  <span className="membership-item-val">{profile?.full_name || displayName}</span>
-                </div>
-                <div className="membership-item">
-                  <span className="membership-item-label">Email ID</span>
-                  <span className="membership-item-val">{profile?.email || '—'}</span>
-                </div>
-                <div className="membership-item">
-                  <span className="membership-item-label">Mobile Number</span>
-                  <span className="membership-item-val">{profile?.mobile_number || '—'}</span>
-                </div>
-                <div className="membership-item">
-                  <span className="membership-item-label">Account Status</span>
-                  <span className="membership-item-val" style={{ color: '#0e7a2b' }}>
-                    {accountStatusLabel}
-                  </span>
-                </div>
-                <div className="membership-item">
-                  <span className="membership-item-label">Subscription Plan</span>
-                  <span className="membership-item-val">
-                    {profile?.subscription_plan || 'Family Plan'}
-                  </span>
-                </div>
-                <div className="membership-item">
-                  <span className="membership-item-label">Subscription Status</span>
-                  <span className="membership-item-val" style={{ textTransform: 'capitalize' }}>
-                    {profile?.subscription_status?.replace('_', ' ') || 'Active'}
-                  </span>
-                </div>
-                <div className="membership-item">
-                  <span className="membership-item-label">Payment Status</span>
-                  <span className="membership-item-val" style={{ textTransform: 'capitalize' }}>
-                    {profile?.payment_status || 'Paid'}
-                  </span>
-                </div>
-                <div className="membership-item">
-                  <span className="membership-item-label">Subscription Expiry Date</span>
-                  <span className="membership-item-val">
-                    {formatDate(profile?.subscription_expires_at)}
-                  </span>
-                </div>
-              </div>
-
-              <div className="membership-footer-bar">
-                <span style={{ fontSize: 14, fontWeight: 600, color: '#0b4f20' }}>
-                  Family Plan (₹1,500 / 30 Days) — Renew anytime to keep uninterrupted child safety.
-                </span>
-                <button
-                  type="button"
-                  className="btn-renew-membership"
-                  onClick={() => navigate('/subscription')}
-                >
-                  Renew Membership — ₹1,500
-                </button>
-              </div>
-            </div>
-          </section>
 
           {/* Bottom Banner */}
           <section className="user-bottom-banner">
