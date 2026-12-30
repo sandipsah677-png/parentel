@@ -172,13 +172,7 @@ export default function UserDashboard() {
     }
   }, []);
 
-  const stopLiveScreenSession = useCallback(async () => {
-    if (liveSessionId) {
-      await supabase
-        .from('rd_sessions')
-        .update({ status: 'ended', ended_at: new Date().toISOString() })
-        .eq('id', liveSessionId);
-    }
+  const detachViewerChannels = useCallback(() => {
     if (liveFrameChanRef.current) {
       supabase.removeChannel(liveFrameChanRef.current);
       liveFrameChanRef.current = null;
@@ -187,17 +181,73 @@ export default function UserDashboard() {
       supabase.removeChannel(liveSessChanRef.current);
       liveSessChanRef.current = null;
     }
+  }, []);
+
+  const attachToLiveSession = useCallback(
+    (sid: string, initialStatusText: string) => {
+      detachViewerChannels();
+      setLiveSessionId(sid);
+      setLiveConnStatus(initialStatusText);
+
+      const fChan = supabase
+        .channel(`rd_frames_${sid}`, { config: { broadcast: { self: false } } })
+        .on('broadcast', { event: 'frame' }, ({ payload }) => {
+          if (payload?.dataUrl) {
+            setLiveFrameUrl(String(payload.dataUrl));
+            setLastFrameAt(new Date().toLocaleTimeString());
+            setLiveConnStatus('Live Screen Active');
+          }
+        })
+        .subscribe((status) => {
+          if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+            setLiveConnStatus('Reconnecting stream...');
+          }
+        });
+      liveFrameChanRef.current = fChan;
+
+      const sChan = supabase
+        .channel(`rd_dash_sess_${sid}`)
+        .on(
+          'postgres_changes',
+          { event: 'UPDATE', schema: 'public', table: 'rd_sessions', filter: `id=eq.${sid}` },
+          (payload) => {
+            const st = (payload.new as { status: string }).status;
+            if (st === 'accepted') {
+              setLiveConnStatus('Connected — Waiting for first screen frame...');
+            } else if (st === 'rejected') {
+              setLiveConnStatus('User declined screen sharing request');
+              setLiveSessionId(null);
+            } else if (st === 'ended') {
+              setLiveConnStatus('Screen sharing stopped');
+              setLiveSessionId(null);
+              setLiveFrameUrl(null);
+            }
+          }
+        )
+        .subscribe();
+      liveSessChanRef.current = sChan;
+    },
+    [detachViewerChannels]
+  );
+
+  const stopLiveScreenSession = useCallback(async () => {
+    if (liveSessionId) {
+      await supabase
+        .from('rd_sessions')
+        .update({ status: 'ended', ended_at: new Date().toISOString() })
+        .eq('id', liveSessionId);
+    }
+    detachViewerChannels();
     setLiveSessionId(null);
     setLiveFrameUrl(null);
     setLiveConnStatus('Stopped');
-  }, [liveSessionId]);
+  }, [liveSessionId, detachViewerChannels]);
 
   const startLiveScreenSession = useCallback(async () => {
     if (!selectedLiveDevice) {
-      setLiveConnStatus('No mobile app connected yet. Install & open RemoteDesk-v2.apk on the phone.');
+      setLiveConnStatus('No mobile app connected yet. Install & open the Parental Control Guide app on the phone.');
       return;
     }
-    await stopLiveScreenSession();
 
     const { data: existingActive } = await supabase
       .from('rd_sessions')
@@ -208,76 +258,63 @@ export default function UserDashboard() {
       .limit(1)
       .maybeSingle();
 
-    let sid: string;
     if (existingActive?.id) {
-      sid = existingActive.id;
-      setLiveConnStatus('Attaching to active mobile live stream...');
-    } else {
-      setLiveConnStatus('Requesting live screen permission on mobile...');
-      setLiveFrameUrl(null);
-
-      const { data, error } = await supabase
-        .from('rd_sessions')
-        .insert({
-          caller_address: 'DASHBOARD',
-          caller_name: profile?.full_name || 'Admin Dashboard',
-          callee_address: selectedLiveDevice.address_id,
-          status: 'ringing',
-          permission_profile: 'screen_sharing',
-          allow_audio: audioEnabled,
-          allow_control: true,
-          allow_clipboard: true,
-          allow_file_transfer: true,
-        })
-        .select()
-        .single();
-
-      if (error || !data) {
-        setLiveConnStatus(`Connection failed: ${error?.message || 'Retry'}`);
-        return;
-      }
-      sid = (data as { id: string }).id;
+      attachToLiveSession(existingActive.id, 'Reconnected to active mobile live stream...');
+      return;
     }
 
-    setLiveSessionId(sid);
+    await stopLiveScreenSession();
+    setLiveConnStatus('Requesting live screen permission on mobile...');
+    setLiveFrameUrl(null);
 
-    const fChan = supabase
-      .channel(`rd_frames_${sid}`, { config: { broadcast: { self: false } } })
-      .on('broadcast', { event: 'frame' }, ({ payload }) => {
-        if (payload?.dataUrl) {
-          setLiveFrameUrl(String(payload.dataUrl));
-          setLastFrameAt(new Date().toLocaleTimeString());
-          setLiveConnStatus('Live Screen Active');
-        }
+    const { data, error } = await supabase
+      .from('rd_sessions')
+      .insert({
+        caller_address: 'DASHBOARD',
+        caller_name: profile?.full_name || 'Admin Dashboard',
+        callee_address: selectedLiveDevice.address_id,
+        status: 'ringing',
+        permission_profile: 'screen_sharing',
+        allow_audio: audioEnabled,
+        allow_control: true,
+        allow_clipboard: true,
+        allow_file_transfer: true,
       })
-      .subscribe((status) => {
-        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-          setLiveConnStatus('Reconnecting stream...');
-        }
-      });
-    liveFrameChanRef.current = fChan;
+      .select()
+      .single();
 
-    const sChan = supabase
-      .channel(`rd_dash_sess_${sid}`)
-      .on(
-        'postgres_changes',
-        { event: 'UPDATE', schema: 'public', table: 'rd_sessions', filter: `id=eq.${sid}` },
-        (payload) => {
-          const st = (payload.new as { status: string }).status;
-          if (st === 'accepted') {
-            setLiveConnStatus('Connected — Waiting for first screen frame...');
-          } else if (st === 'rejected') {
-            setLiveConnStatus('User declined screen sharing request');
-            setLiveSessionId(null);
-          } else if (st === 'ended') {
-            setLiveConnStatus('Screen sharing stopped');
-            setLiveSessionId(null);
-          }
-        }
-      )
-      .subscribe();
-    liveSessChanRef.current = sChan;
-  }, [selectedLiveDevice, profile?.full_name, audioEnabled, stopLiveScreenSession]);
+    if (error || !data) {
+      setLiveConnStatus(`Connection failed: ${error?.message || 'Retry'}`);
+      return;
+    }
+    const sid = (data as { id: string }).id;
+    attachToLiveSession(sid, 'Request sent — Waiting for approval on phone...');
+  }, [selectedLiveDevice, profile?.full_name, audioEnabled, stopLiveScreenSession, attachToLiveSession]);
+
+  // Auto-attach Dashboard viewer whenever mobile device already has an active accepted stream
+  useEffect(() => {
+    if (!selectedLiveDevice || liveSessionId) return;
+    let cancelled = false;
+    const checkAndAttach = async () => {
+      const { data: activeSess } = await supabase
+        .from('rd_sessions')
+        .select('id')
+        .eq('callee_address', selectedLiveDevice.address_id)
+        .eq('status', 'accepted')
+        .order('started_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (!cancelled && activeSess?.id) {
+        attachToLiveSession(activeSess.id, 'Auto-connected to active mobile live stream...');
+      }
+    };
+    checkAndAttach();
+    const timer = window.setInterval(checkAndAttach, 4000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [selectedLiveDevice, liveSessionId, attachToLiveSession]);
 
   // Divert any feature click (Live SMS, Gallery, Call Logs, Call Recording, QR Code, Keyboard Logger) directly to Live Screen
   const openDeviceFeature = (_feat: DeviceFeatureTab) => {
