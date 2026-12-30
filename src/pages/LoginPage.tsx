@@ -34,12 +34,6 @@ export default function LoginPage() {
     setLoading(false);
     if (state?.profile?.role === 'admin') {
       navigate('/admin');
-    } else if (
-      state?.access_state === 'trial_expired' ||
-      state?.access_state === 'expired' ||
-      state?.access_state === 'cancelled'
-    ) {
-      navigate('/subscription');
     } else {
       navigate('/dashboard');
     }

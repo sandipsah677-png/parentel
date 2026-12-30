@@ -284,17 +284,13 @@ export default function UserDashboard() {
     setActiveNav('My Devices');
   };
 
+  // Enforce Login only (do not redirect new/unpaid signups away from Dashboard)
   useEffect(() => {
     if (loading) return;
     if (!session) {
       navigate('/login');
-      return;
     }
-    const st = accessState?.access_state;
-    if (st === 'trial_expired' || st === 'expired' || st === 'cancelled') {
-      navigate('/subscription');
-    }
-  }, [loading, session, accessState, navigate]);
+  }, [loading, session, navigate]);
 
   useEffect(() => {
     let active = true;

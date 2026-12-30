@@ -63,13 +63,9 @@ export default function SignupPage() {
       await supabase.auth.signInWithPassword({ email: cleanEmail, password });
     }
 
-    const state = await refreshAccessState();
+    await refreshAccessState();
     setLoading(false);
-    if (state?.has_premium_access) {
-      navigate('/dashboard');
-    } else {
-      navigate('/subscription');
-    }
+    navigate('/dashboard');
   };
 
   return (

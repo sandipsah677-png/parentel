@@ -1,45 +1,20 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
+import WhatsAppButton from '../components/WhatsAppButton';
 import { useAuth } from '../context/AuthContext';
 import { assetUrl } from '../lib/assets';
-import { SUPABASE_KEY, SUPABASE_URL } from '../lib/supabase';
+import { supabase } from '../lib/supabase';
 import './SubscriptionPage.css';
-
-declare global {
-  interface Window {
-    Razorpay?: new (options: Record<string, unknown>) => { open: () => void };
-  }
-}
-
-interface PendingOrder {
-  order_id: string;
-  amount_inr: number;
-  mode: 'razorpay' | 'gateway_verified';
-  razorpay_key_id: string | null;
-  gateway_token: string | null;
-}
-
-async function loadRazorpayScript(): Promise<boolean> {
-  if (window.Razorpay) return true;
-  return new Promise((resolve) => {
-    const script = document.createElement('script');
-    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-    script.onload = () => resolve(true);
-    script.onerror = () => resolve(false);
-    document.body.appendChild(script);
-  });
-}
 
 export default function SubscriptionPage() {
   const navigate = useNavigate();
-  const { session, profile, accessState, loading, refreshAccessState, signOut } = useAuth();
-  const [creatingOrder, setCreatingOrder] = useState(false);
-  const [verifying, setVerifying] = useState(false);
-  const [pendingOrder, setPendingOrder] = useState<PendingOrder | null>(null);
-  const [payMethod, setPayMethod] = useState<'UPI' | 'Card' | 'NetBanking'>('UPI');
-  const [upiOrRef, setUpiOrRef] = useState('');
+  const { session, profile, accessState, loading, signOut } = useAuth();
+  const [utrNumber, setUtrNumber] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [successMsg, setSuccessMsg] = useState('');
+  const [copiedUpi, setCopiedUpi] = useState(false);
+  const [showThankYou, setShowThankYou] = useState(false);
+  const [submittedUtr, setSubmittedUtr] = useState('');
 
   useEffect(() => {
     if (!loading && !session) {
@@ -47,117 +22,45 @@ export default function SubscriptionPage() {
     }
   }, [loading, session, navigate]);
 
-  const verifyOnBackend = async (payload: {
-    order_id: string;
-    payment_id: string;
-    signature?: string;
-    gateway_token?: string | null;
-  }) => {
-    if (!session) return;
-    setVerifying(true);
+  const handleSubmitUtr = async (e: FormEvent) => {
+    e.preventDefault();
     setError('');
-    try {
-      const res = await fetch(`${SUPABASE_URL}/functions/v1/payment-gateway`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${session.access_token}`,
-          apikey: SUPABASE_KEY,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          action: 'verify_payment',
-          ...payload,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.verified) {
-        setError(data.error || 'Payment verification failed on server.');
-        setVerifying(false);
-        return;
-      }
-
-      await refreshAccessState();
-      setPendingOrder(null);
-      setVerifying(false);
-      setSuccessMsg('Payment Verified! Your 30-Day Family Plan is now active.');
-      setTimeout(() => navigate('/dashboard'), 1200);
-    } catch (err) {
-      setError(String(err));
-      setVerifying(false);
+    const cleanUtr = utrNumber.trim();
+    if (cleanUtr.length < 6) {
+      setError('Please enter a valid UTR / UPI Transaction Reference Number.');
+      return;
     }
-  };
-
-  const handlePayNow = async () => {
-    if (!session) {
+    if (!session?.user) {
       navigate('/login');
       return;
     }
-    setError('');
-    setSuccessMsg('');
-    setCreatingOrder(true);
 
-    try {
-      const res = await fetch(`${SUPABASE_URL}/functions/v1/payment-gateway`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${session.access_token}`,
-          apikey: SUPABASE_KEY,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ action: 'create_order' }),
-      });
+    setSubmitting(true);
+    const orderId = `utr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
-      const order: PendingOrder & { error?: string } = await res.json();
-      setCreatingOrder(false);
+    const { error: insertErr } = await supabase.from('payment_transactions').insert({
+      user_id: session.user.id,
+      plan_name: 'Family Plan',
+      amount_inr: 1999,
+      currency: 'INR',
+      gateway: 'upi_qr',
+      gateway_order_id: orderId,
+      gateway_payment_id: cleanUtr,
+      status: 'created',
+    });
 
-      if (!res.ok || !order.order_id) {
-        setError(order.error || 'Unable to initiate payment order.');
-        return;
-      }
-
-      if (order.mode === 'razorpay' && order.razorpay_key_id) {
-        const loaded = await loadRazorpayScript();
-        if (!loaded || !window.Razorpay) {
-          setError('Unable to load Razorpay checkout script.');
-          return;
-        }
-        const rp = new window.Razorpay({
-          key: order.razorpay_key_id,
-          amount: order.amount_inr * 100,
-          currency: 'INR',
-          name: 'Parental Control Guide',
-          description: 'Family Plan — 1 Month (30 Days)',
-          order_id: order.order_id,
-          prefill: {
-            name: profile?.full_name || '',
-            email: profile?.email || '',
-            contact: profile?.mobile_number || '',
-          },
-          theme: { color: '#0e722c' },
-          handler: (response: {
-            razorpay_order_id: string;
-            razorpay_payment_id: string;
-            razorpay_signature: string;
-          }) => {
-            verifyOnBackend({
-              order_id: response.razorpay_order_id,
-              payment_id: response.razorpay_payment_id,
-              signature: response.razorpay_signature,
-            });
-          },
-        });
-        rp.open();
-      } else {
-        setPendingOrder(order);
-      }
-    } catch (err) {
-      setCreatingOrder(false);
-      setError(String(err));
+    setSubmitting(false);
+    if (insertErr) {
+      setError(insertErr.message || 'Unable to submit UTR. Please try again.');
+      return;
     }
+
+    setSubmittedUtr(cleanUtr);
+    setUtrNumber('');
+    setShowThankYou(true);
   };
 
-  const state = accessState?.access_state;
-  const isLocked = state === 'locked';
+  const isLocked = accessState?.access_state === 'locked';
 
   return (
     <div className="sub-page">
@@ -168,21 +71,19 @@ export default function SubscriptionPage() {
             <span>Parental Control Guide</span>
           </div>
           <div className="sub-top-actions">
-            {accessState?.has_premium_access && (
-              <button
-                type="button"
-                className="sub-ghost-btn"
-                onClick={() => navigate('/dashboard')}
-              >
-                Dashboard
-              </button>
-            )}
+            <button
+              type="button"
+              className="sub-ghost-btn"
+              onClick={() => navigate('/dashboard')}
+            >
+              Dashboard
+            </button>
             <button
               type="button"
               className="sub-ghost-btn"
               onClick={async () => {
                 await signOut();
-                navigate('/');
+                navigate('/login');
               }}
             >
               Logout
@@ -192,25 +93,7 @@ export default function SubscriptionPage() {
 
         {isLocked && (
           <div className="sub-alert-banner locked">
-            Account Locked: Your profile has been locked by the Administrator. Premium features remain disabled until Admin unlocks your account.
-          </div>
-        )}
-
-        {state === 'trial_expired' && (
-          <div className="sub-alert-banner">
-            Activate the Family Plan (₹1,999 / 30 Days) to unlock all Premium Parental Control features.
-          </div>
-        )}
-
-        {state === 'expired' && (
-          <div className="sub-alert-banner">
-            Your 30-Day Family Plan has expired. Renew your membership for ₹1,999 to restore instant Premium access.
-          </div>
-        )}
-
-        {state === 'cancelled' && (
-          <div className="sub-alert-banner">
-            Your membership is currently inactive. Subscribe to the Family Plan (₹1,999 / 30 Days) to reactivate access.
+            Account Locked: Your profile has been locked by the Administrator. Contact WhatsApp Support (+91 8796468318).
           </div>
         )}
 
@@ -230,140 +113,173 @@ export default function SubscriptionPage() {
               <div className="sub-price-meta">
                 <span className="sub-meta-chip">Validity: 30 Days</span>
                 <span className="sub-meta-chip">Monthly Renewal</span>
-                <span className="sub-meta-chip">Online Payment Gateway</span>
+                <span className="sub-meta-chip">UPI QR Payment</span>
               </div>
             </div>
 
-            <ul className="sub-features">
-              <li>✓ Live Screen Monitoring</li>
-              <li>✓ Live SMS Tracking</li>
-              <li>✓ Gallery &amp; Media Access</li>
-              <li>✓ Call Recording &amp; Logs</li>
-              <li>✓ Keyboard Logger</li>
-              <li>✓ Up to 5 Family Devices</li>
-              <li>✓ Instant Safety Alerts</li>
-              <li>✓ 24x7 Priority Support</li>
-            </ul>
-
-            {error && <div className="auth-error" style={{ marginBottom: 14 }}>{error}</div>}
-            {successMsg && (
+            {/* UPI QR Code Payment Section */}
+            <div
+              style={{
+                background: '#f8fafc',
+                border: '1.5px solid #cbd5e1',
+                borderRadius: 16,
+                padding: '18px 16px',
+                textAlign: 'center',
+                marginBottom: 18,
+              }}
+            >
+              <div style={{ fontSize: 15, fontWeight: 800, color: '#0b4f20', marginBottom: 10 }}>
+                Scan QR Code &amp; Pay ₹1,999
+              </div>
+              <img
+                src={assetUrl('payment-qr.jpg')}
+                alt="Sandeep Sah UPI QR Code 8796468318@ptyes"
+                style={{
+                  width: '100%',
+                  maxWidth: 280,
+                  margin: '0 auto 12px',
+                  borderRadius: 14,
+                  border: '1px solid #e2e8f0',
+                  display: 'block',
+                }}
+              />
               <div
                 style={{
-                  background: '#dcfce7',
-                  color: '#0b6623',
-                  border: '1px solid #86efac',
-                  borderRadius: 10,
-                  padding: '10px 14px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  background: '#ffffff',
+                  border: '1px solid #bbf7d0',
+                  borderRadius: 999,
+                  padding: '6px 14px',
+                  fontSize: 13.5,
                   fontWeight: 700,
-                  fontSize: 14,
-                  marginBottom: 14,
+                  color: '#0f172a',
                 }}
               >
-                {successMsg}
+                <span>UPI ID: 8796468318@ptyes</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText('8796468318@ptyes');
+                    setCopiedUpi(true);
+                    setTimeout(() => setCopiedUpi(false), 2000);
+                  }}
+                  style={{
+                    border: 'none',
+                    background: '#16a34a',
+                    color: '#ffffff',
+                    borderRadius: 999,
+                    padding: '3px 10px',
+                    fontSize: 12,
+                    fontWeight: 700,
+                  }}
+                >
+                  {copiedUpi ? 'Copied!' : 'Copy'}
+                </button>
               </div>
-            )}
+            </div>
 
-            <button
-              type="button"
-              className="sub-pay-btn"
-              onClick={handlePayNow}
-              disabled={creatingOrder || verifying || isLocked}
-            >
-              {creatingOrder
-                ? 'Creating Secure Order...'
-                : verifying
-                ? 'Verifying Payment...'
-                : 'Pay Now — ₹1,999'}
-            </button>
+            {/* UTR Submission Form */}
+            <form onSubmit={handleSubmitUtr} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <label
+                  htmlFor="utr-input"
+                  style={{ fontSize: 14, fontWeight: 700, color: '#111827' }}
+                >
+                  Enter UTR / Transaction Number
+                </label>
+                <input
+                  id="utr-input"
+                  type="text"
+                  placeholder="Enter 12-digit UTR number after payment"
+                  value={utrNumber}
+                  onChange={(e) => setUtrNumber(e.target.value)}
+                  required
+                  style={{
+                    width: '100%',
+                    padding: '12px 14px',
+                    border: '1.8px solid #cbd5e1',
+                    borderRadius: 11,
+                    fontSize: 15,
+                    outline: 'none',
+                  }}
+                />
+              </div>
+
+              {error && <div className="auth-error">{error}</div>}
+
+              <button
+                type="submit"
+                className="sub-pay-btn"
+                disabled={submitting || isLocked}
+              >
+                {submitting ? 'Submitting UTR...' : 'Submit Payment'}
+              </button>
+            </form>
 
             <p className="sub-secure-note">
-              Subscription activates only after server-side Payment Gateway verification.
+              After submitting your UTR, your Family Plan ({profile?.email || 'account'}) will be
+              verified &amp; activated by Admin.
             </p>
           </div>
         </div>
       </div>
 
-      {/* Verified Online Payment Gateway Checkout Modal */}
-      {pendingOrder && (
-        <div className="sub-gateway-modal-backdrop" onClick={() => !verifying && setPendingOrder(null)}>
-          <div className="sub-gateway-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="sub-gateway-head">
-              <div>
-                <div style={{ fontWeight: 800, fontSize: 17 }}>Online Payment Gateway</div>
-                <div style={{ fontSize: 12.5, color: '#bbf7d0' }}>
-                  Order: {pendingOrder.order_id}
-                </div>
-              </div>
-              <div style={{ fontSize: 20, fontWeight: 800 }}>₹1,999</div>
+      {/* Thank You Popup Modal */}
+      {showThankYou && (
+        <div className="sub-gateway-modal-backdrop" onClick={() => setShowThankYou(false)}>
+          <div
+            className="sub-gateway-modal"
+            style={{ textAlign: 'center' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="sub-gateway-head" style={{ justifyContent: 'center' }}>
+              <div style={{ fontWeight: 800, fontSize: 20 }}>Thank You!</div>
             </div>
-
-            <div className="sub-gateway-body">
-              <div className="sub-method-tabs">
-                {(['UPI', 'Card', 'NetBanking'] as const).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    className={`sub-method-tab ${payMethod === m ? 'active' : ''}`}
-                    onClick={() => setPayMethod(m)}
-                  >
-                    {m}
-                  </button>
-                ))}
+            <div className="sub-gateway-body" style={{ alignItems: 'center', padding: '26px 24px' }}>
+              <div
+                style={{
+                  width: 68,
+                  height: 68,
+                  borderRadius: '50%',
+                  background: '#dcfce7',
+                  color: '#16a34a',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
+                  <path d="M5 13l4 4L19 7" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
               </div>
-
-              <div className="auth-field">
-                <label htmlFor="gateway-input">
-                  {payMethod === 'UPI'
-                    ? 'Enter UPI ID (e.g. name@upi)'
-                    : payMethod === 'Card'
-                    ? 'Enter Card Last 4 Digits / Holder Name'
-                    : 'Select / Enter Bank Name'}
-                </label>
-                <div className="auth-input-wrap">
-                  <input
-                    id="gateway-input"
-                    type="text"
-                    placeholder={
-                      payMethod === 'UPI'
-                        ? 'sandip@okaxis'
-                        : payMethod === 'Card'
-                        ? 'Sandeep Sah'
-                        : 'State Bank of India'
-                    }
-                    value={upiOrRef}
-                    onChange={(e) => setUpiOrRef(e.target.value)}
-                  />
-                </div>
-              </div>
-
+              <h2 style={{ fontSize: 22, fontWeight: 800, color: '#0b5c22' }}>
+                Payment UTR Submitted!
+              </h2>
+              <p style={{ fontSize: 14.5, color: '#374151', lineHeight: 1.5 }}>
+                Thank you for choosing <strong>Parental Control Guide — Family Plan (₹1,999)</strong>.
+                <br />
+                Your UTR Number: <strong>{submittedUtr}</strong>
+                <br />
+                Our team will verify your payment and activate your membership shortly.
+              </p>
               <button
                 type="button"
                 className="sub-pay-btn"
-                disabled={verifying}
-                onClick={() =>
-                  verifyOnBackend({
-                    order_id: pendingOrder.order_id,
-                    payment_id: `pay_${payMethod.toLowerCase()}_${Date.now()}`,
-                    gateway_token: pendingOrder.gateway_token,
-                  })
-                }
+                onClick={() => {
+                  setShowThankYou(false);
+                  navigate('/dashboard');
+                }}
               >
-                {verifying ? 'Verifying with Server...' : 'Complete & Verify ₹1,999 Payment'}
-              </button>
-
-              <button
-                type="button"
-                className="pcg-btn-cancel"
-                style={{ width: '100%' }}
-                disabled={verifying}
-                onClick={() => setPendingOrder(null)}
-              >
-                Cancel
+                Go to Dashboard →
               </button>
             </div>
           </div>
         </div>
       )}
+
+      <WhatsAppButton />
     </div>
   );
 }
