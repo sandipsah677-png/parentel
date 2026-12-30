@@ -98,6 +98,7 @@ export default function UserDashboard() {
 
   const initialFeature = (location.state as { feature?: string } | null)?.feature;
   const [activeNav, setActiveNav] = useState<string>(initialFeature ? 'My Devices' : 'Dashboard');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [selectedFeature, setSelectedFeature] = useState<DeviceFeatureTab>(
     initialFeature && MY_DEVICE_FEATURES.includes(initialFeature as DeviceFeatureTab)
       ? (initialFeature as DeviceFeatureTab)
@@ -524,8 +525,44 @@ export default function UserDashboard() {
 
   return (
     <div className="user-dash-layout">
-      {/* Left Sidebar */}
-      <aside className="user-sidebar">
+      {/* Mobile-Only Sticky App Header */}
+      <div className="mobile-dash-header">
+        <button
+          type="button"
+          className="mobile-menu-btn"
+          aria-label="Open menu"
+          onClick={() => setMobileMenuOpen((v) => !v)}
+        >
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
+            <path d="M3 6h18M3 12h18M3 18h18" strokeLinecap="round" />
+          </svg>
+        </button>
+        <div className="mobile-dash-brand">
+          <img src={assetUrl('logo-shield.png')} alt="Logo" />
+          <span>Parental Control</span>
+        </div>
+        <button
+          type="button"
+          className="mobile-avatar-btn"
+          aria-label="Profile"
+          onClick={() => {
+            setActiveNav('Profile');
+            setMobileMenuOpen(false);
+          }}
+        >
+          <img src={assetUrl('avatar-sandeep.png')} alt={displayName} />
+        </button>
+      </div>
+
+      {mobileMenuOpen && (
+        <div
+          className="mobile-sidebar-backdrop"
+          onClick={() => setMobileMenuOpen(false)}
+        />
+      )}
+
+      {/* Left Sidebar (Desktop static, Mobile slide-in drawer) */}
+      <aside className={`user-sidebar ${mobileMenuOpen ? 'mobile-open' : ''}`}>
         <div className="user-sidebar-brand">
           <img
             src={assetUrl('logo-shield.png')}
@@ -573,6 +610,7 @@ export default function UserDashboard() {
                 type="button"
                 className={`user-nav-item ${isHighlighted ? 'active' : ''}`}
                 onClick={async () => {
+                  setMobileMenuOpen(false);
                   if (item.label === 'Logout') {
                     await stopLiveScreenSession();
                     await signOut();
@@ -1226,6 +1264,60 @@ export default function UserDashboard() {
           </div>
         </div>
       )}
+
+      {/* Mobile-Only Bottom App Navigation Bar */}
+      <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
+        <button
+          type="button"
+          className={`mobile-bnav-item ${activeNav === 'Dashboard' ? 'active' : ''}`}
+          onClick={() => setActiveNav('Dashboard')}
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 3L3 10.5V21h6.5v-6h5v6H21V10.5L12 3z" />
+          </svg>
+          <span>Home</span>
+        </button>
+        <button
+          type="button"
+          className={`mobile-bnav-item ${activeNav === 'My Devices' ? 'active' : ''}`}
+          onClick={() => openDeviceFeature('Live Screen')}
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M21 3H3a2 2 0 00-2 2v11a2 2 0 002 2h7v2H7v2h10v-2h-3v-2h7a2 2 0 002-2V5a2 2 0 00-2-2zm0 13H3V5h18v11z" />
+          </svg>
+          <span>Live Screen</span>
+        </button>
+        <button
+          type="button"
+          className={`mobile-bnav-item ${activeNav === 'Profile' ? 'active' : ''}`}
+          onClick={() => setActiveNav('Profile')}
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z" />
+          </svg>
+          <span>Profile</span>
+        </button>
+        <button
+          type="button"
+          className={`mobile-bnav-item ${activeNav === 'Settings' ? 'active' : ''}`}
+          onClick={() => setActiveNav('Settings')}
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.5.5 0 00.12-.64l-1.92-3.32a.5.5 0 00-.6-.22l-2.39.96a7.03 7.03 0 00-1.62-.94l-.36-2.54a.49.49 0 00-.49-.42h-3.84a.49.49 0 00-.49.42l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.5.5 0 00-.6.22L2.74 8.84a.5.5 0 00.12.64l2.03 1.58c-.05.3-.07.62-.07.94s.02.64.07.94l-2.03 1.58a.5.5 0 00-.12.64l1.92 3.32a.5.5 0 00.6.22l2.39-.96c.49.38 1.03.7 1.62.94l.36 2.54c.05.24.25.42.49.42h3.84c.24 0 .44-.18.49-.42l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96a.5.5 0 00.6-.22l1.92-3.32a.5.5 0 00-.12-.64l-2.01-1.58zM12 15.5a3.5 3.5 0 110-7 3.5 3.5 0 010 7z" />
+          </svg>
+          <span>Settings</span>
+        </button>
+        <button
+          type="button"
+          className={`mobile-bnav-item ${activeNav === 'Help & Support' ? 'active' : ''}`}
+          onClick={() => setActiveNav('Help & Support')}
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 3a8 8 0 00-8 8v5a3 3 0 003 3h1v-7H6v-1a6 6 0 1112 0v1h-2v7h1a3 3 0 003-3v-5a8 8 0 00-8-8zm-1 17h4v2h-4v-2z" />
+          </svg>
+          <span>Support</span>
+        </button>
+      </nav>
 
       <WhatsAppButton />
     </div>

@@ -145,7 +145,7 @@ export default function LandingPage() {
               <button
                 type="button"
                 className="btn-hero-secondary"
-                onClick={() => navigate('/how-it-works')}
+                onClick={() => navigate('/login')}
               >
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
                   <path d="M6 4l15 8-15 8V4z" />
