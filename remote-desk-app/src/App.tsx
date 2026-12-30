@@ -134,20 +134,46 @@ export default function App() {
       );
     };
 
+    const checkPendingIncoming = async () => {
+      const twoMinAgo = new Date(Date.now() - 2 * 60 * 1000).toISOString();
+      const { data } = await supabase
+        .from('rd_sessions')
+        .select('*')
+        .eq('callee_address', myAddress)
+        .eq('status', 'ringing')
+        .gte('created_at', twoMinAgo)
+        .order('created_at', { ascending: false })
+        .limit(1);
+      if (data && data.length > 0) {
+        const pending = data[0] as RdSession;
+        setIncomingSession((prev) => (prev?.id === pending.id ? prev : pending));
+      }
+    };
+
     const registerDevice = async () => {
       await sendHeartbeat();
       pushLog(`Auto-connected to Dashboard (${formatAddress(myAddress)})`);
       await loadWorkspaceData();
+      await checkPendingIncoming();
     };
     registerDevice();
 
     const heartbeatTimer = window.setInterval(sendHeartbeat, 10000);
+    const pendingTimer = window.setInterval(checkPendingIncoming, 4000);
     const handleOnline = () => {
       pushLog('Internet restored — auto-reconnecting to Dashboard...');
       sendHeartbeat();
       loadWorkspaceData();
+      checkPendingIncoming();
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        sendHeartbeat();
+        checkPendingIncoming();
+      }
     };
     window.addEventListener('online', handleOnline);
+    document.addEventListener('visibilitychange', handleVisibility);
 
     // Listen for incoming Dashboard or Peer connection requests to myAddress
     const incomingChan = supabase
@@ -172,7 +198,9 @@ export default function App() {
 
     return () => {
       window.clearInterval(heartbeatTimer);
+      window.clearInterval(pendingTimer);
       window.removeEventListener('online', handleOnline);
+      document.removeEventListener('visibilitychange', handleVisibility);
       authSub.subscription.unsubscribe();
       supabase.removeChannel(incomingChan);
     };
@@ -615,7 +643,7 @@ export default function App() {
               <rect x="8" y="9" width="14" height="12" rx="2.5" fill="#ffffff" />
               <path d="M12 15h6M16 12.5L18.5 15 16 17.5" stroke="#ef443b" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
-            <span>Parental Control v2.0</span>
+            <span>Parental Control Guide</span>
           </div>
         </div>
 
@@ -678,7 +706,7 @@ export default function App() {
             <>
               <section className="rd-card" style={{ borderColor: '#86efac', background: 'linear-gradient(180deg, #f0fdf4 0%, #ffffff 100%)' }}>
                 <div className="rd-card-title" style={{ color: '#15803d' }}>
-                  Direct Dashboard Connection • v2.0
+                  Direct Dashboard Connection • v3.0
                 </div>
                 <div className="rd-address-row">
                   <div>

@@ -3,6 +3,7 @@ package com.remotedesk.control;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
@@ -25,7 +26,9 @@ import android.view.WindowManager;
 
 import androidx.core.app.NotificationCompat;
 
+import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -64,6 +67,7 @@ public class ScreenCaptureService extends Service {
     private ExecutorService networkExecutor;
     private final AtomicBoolean isSending = new AtomicBoolean(false);
     private long lastFrameTimeMs = 0L;
+    private long lastStatusCheckMs = 0L;
     private int captureWidth = 480;
     private int captureHeight = 854;
     private String sessionId = "";
@@ -193,6 +197,18 @@ public class ScreenCaptureService extends Service {
                     networkExecutor.execute(() -> {
                         try {
                             broadcastFrameToSupabase(b64, fw, fh);
+                            long nowCheck = System.currentTimeMillis();
+                            if (nowCheck - lastStatusCheckMs >= 3000L) {
+                                lastStatusCheckMs = nowCheck;
+                                if (isSessionEndedOnServer()) {
+                                    stopCaptureInternal();
+                                    FrameListener l = frameListener;
+                                    if (l != null) {
+                                        l.onStopped();
+                                    }
+                                    stopSelf();
+                                }
+                            }
                         } finally {
                             isSending.set(false);
                         }
@@ -258,21 +274,61 @@ public class ScreenCaptureService extends Service {
         }
     }
 
+    private boolean isSessionEndedOnServer() {
+        HttpURLConnection conn = null;
+        try {
+            URL url = new URL(supabaseUrl + "/rest/v1/rd_sessions?id=eq." + sessionId + "&select=status");
+            conn = (HttpURLConnection) url.openConnection();
+            conn.setRequestMethod("GET");
+            conn.setConnectTimeout(3500);
+            conn.setReadTimeout(3500);
+            conn.setRequestProperty("apikey", supabaseKey);
+            conn.setRequestProperty("Authorization", "Bearer " + supabaseKey);
+            if (conn.getResponseCode() == 200) {
+                StringBuilder sb = new StringBuilder();
+                try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = br.readLine()) != null) {
+                        sb.append(line);
+                    }
+                }
+                String body = sb.toString();
+                return body.contains("\"ended\"") || body.contains("\"rejected\"");
+            }
+        } catch (Throwable ignored) {
+            // Keep running on transient network error
+        } finally {
+            if (conn != null) {
+                conn.disconnect();
+            }
+        }
+        return false;
+    }
+
     private void startForegroundNotification() {
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm != null) {
             NotificationChannel channel = new NotificationChannel(
                     CHANNEL_ID,
-                    "RemoteDesk Screen Sharing",
+                    "Parental Control Screen Sharing",
                     NotificationManager.IMPORTANCE_LOW
             );
             nm.createNotificationChannel(channel);
         }
 
+        Intent stopIntent = new Intent(this, ScreenCaptureService.class);
+        stopIntent.setAction(ACTION_STOP);
+        int piFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            piFlags |= PendingIntent.FLAG_IMMUTABLE;
+        }
+        PendingIntent stopPendingIntent = PendingIntent.getService(this, 101, stopIntent, piFlags);
+
         Notification notification = new NotificationCompat.Builder(this, CHANNEL_ID)
-                .setContentTitle("RemoteDesk Screen Sharing Active")
-                .setContentText("Sharing full device screen. You can use all apps normally.")
+                .setContentTitle("Parental Control Guide — Live Sharing Active")
+                .setContentText("Screen sharing is active. Tap Stop Sharing anytime.")
                 .setSmallIcon(android.R.drawable.ic_menu_view)
+                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop Sharing", stopPendingIntent)
                 .setOngoing(true)
                 .build();
 
