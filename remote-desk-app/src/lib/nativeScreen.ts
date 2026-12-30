@@ -7,6 +7,12 @@ export interface ScreenFrameEvent {
 }
 
 interface ScreenCapturePluginInterface {
+  startMonitorService(options: {
+    addressId: string;
+    supabaseUrl: string;
+    supabaseKey: string;
+  }): Promise<{ started: boolean }>;
+  consumePendingNotificationSession(): Promise<{ sessionId: string }>;
   startCapture(options: {
     sessionId: string;
     supabaseUrl: string;
@@ -21,6 +27,10 @@ interface ScreenCapturePluginInterface {
   addListener(
     eventName: 'captureStopped',
     listenerFunc: (event: { stopped: boolean }) => void
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: 'notificationApproveSession',
+    listenerFunc: (event: { sessionId: string }) => void
   ): Promise<PluginListenerHandle>;
 }
 

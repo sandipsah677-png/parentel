@@ -89,6 +89,8 @@ export default function App() {
   const frameChannelRef = useRef<RealtimeChannel | null>(null);
   const nativeFrameSubRef = useRef<PluginListenerHandle | null>(null);
   const nativeStopSubRef = useRef<PluginListenerHandle | null>(null);
+  const lastApprovedNotifRef = useRef<string>('');
+  const startSharingRef = useRef<((sess: RdSession) => Promise<void>) | null>(null);
 
   const pushLog = useCallback((msg: string) => {
     const ts = new Date().toLocaleTimeString();
@@ -196,6 +198,46 @@ export default function App() {
       )
       .subscribe();
 
+    // Start background Always-Online Connection & Notification monitor on Android
+    let notifSub: PluginListenerHandle | null = null;
+    const approveSessionFromNotification = async (sessionId: string) => {
+      if (!sessionId || lastApprovedNotifRef.current === sessionId) return;
+      lastApprovedNotifRef.current = sessionId;
+      const { data: sessRow } = await supabase
+        .from('rd_sessions')
+        .select('*')
+        .eq('id', sessionId)
+        .maybeSingle();
+      if (sessRow && (sessRow as RdSession).status === 'ringing' && startSharingRef.current) {
+        setIncomingSession(null);
+        await startSharingRef.current(sessRow as RdSession);
+      }
+    };
+
+    if (isNativeAndroid()) {
+      ScreenCapture.startMonitorService({
+        addressId: myAddress,
+        supabaseUrl: SUPABASE_URL,
+        supabaseKey: SUPABASE_KEY,
+      }).catch(() => {});
+
+      ScreenCapture.addListener('notificationApproveSession', (evt) => {
+        if (evt?.sessionId) {
+          approveSessionFromNotification(evt.sessionId);
+        }
+      }).then((h) => {
+        notifSub = h;
+      });
+
+      ScreenCapture.consumePendingNotificationSession()
+        .then((res) => {
+          if (res?.sessionId) {
+            approveSessionFromNotification(res.sessionId);
+          }
+        })
+        .catch(() => {});
+    }
+
     return () => {
       window.clearInterval(heartbeatTimer);
       window.clearInterval(pendingTimer);
@@ -203,6 +245,7 @@ export default function App() {
       document.removeEventListener('visibilitychange', handleVisibility);
       authSub.subscription.unsubscribe();
       supabase.removeChannel(incomingChan);
+      notifSub?.remove();
     };
   }, [myAddress, loadWorkspaceData, pushLog]);
 
@@ -471,6 +514,8 @@ export default function App() {
     await peer.start(displayStream);
   };
 
+  startSharingRef.current = startSharingSession;
+
   const handleAcceptIncoming = async () => {
     if (!incomingSession || accepting) return;
     await startSharingSession(incomingSession);
@@ -709,7 +754,7 @@ export default function App() {
             <>
               <section className="rd-card" style={{ borderColor: '#86efac', background: 'linear-gradient(180deg, #f0fdf4 0%, #ffffff 100%)' }}>
                 <div className="rd-card-title" style={{ color: '#15803d' }}>
-                  Direct Dashboard Connection • v3.0
+                  Direct Dashboard Connection • v3.2
                 </div>
                 <div className="rd-address-row">
                   <div>

@@ -20,9 +20,58 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 @CapacitorPlugin(name = "ScreenCapture")
 public class ScreenCapturePlugin extends Plugin {
 
+    private static volatile ScreenCapturePlugin activeInstance;
+    private static volatile String pendingNotificationSessionId = "";
+
     private String pendingSessionId = "";
     private String pendingSupabaseUrl = "";
     private String pendingSupabaseKey = "";
+
+    @Override
+    public void load() {
+        super.load();
+        activeInstance = this;
+    }
+
+    public static void onNotificationApproveSession(String sessionId) {
+        if (sessionId == null || sessionId.isEmpty()) return;
+        pendingNotificationSessionId = sessionId;
+        ScreenCapturePlugin inst = activeInstance;
+        if (inst != null) {
+            JSObject payload = new JSObject();
+            payload.put("sessionId", sessionId);
+            inst.notifyListeners("notificationApproveSession", payload);
+        }
+    }
+
+    @PluginMethod
+    public void startMonitorService(PluginCall call) {
+        String addressId = call.getString("addressId", "");
+        String supabaseUrl = call.getString("supabaseUrl", "");
+        String supabaseKey = call.getString("supabaseKey", "");
+        if (addressId.isEmpty() || supabaseUrl.isEmpty() || supabaseKey.isEmpty()) {
+            call.reject("Missing monitor service parameters");
+            return;
+        }
+        Intent monitorIntent = new Intent(getContext(), ConnectionMonitorService.class);
+        monitorIntent.putExtra(ConnectionMonitorService.EXTRA_ADDRESS_ID, addressId);
+        monitorIntent.putExtra(ConnectionMonitorService.EXTRA_SUPABASE_URL, supabaseUrl);
+        monitorIntent.putExtra(ConnectionMonitorService.EXTRA_SUPABASE_KEY, supabaseKey);
+        ContextCompat.startForegroundService(getContext(), monitorIntent);
+
+        JSObject ret = new JSObject();
+        ret.put("started", true);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void consumePendingNotificationSession(PluginCall call) {
+        String sid = pendingNotificationSessionId;
+        pendingNotificationSessionId = "";
+        JSObject ret = new JSObject();
+        ret.put("sessionId", sid);
+        call.resolve(ret);
+    }
 
     @PluginMethod
     public void startCapture(PluginCall call) {
