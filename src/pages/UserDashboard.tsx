@@ -1,9 +1,27 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import type { RealtimeChannel } from '@supabase/supabase-js';
 import { useAuth } from '../context/AuthContext';
 import { assetUrl } from '../lib/assets';
 import { supabase, type UserDeviceRow } from '../lib/supabase';
 import './UserDashboard.css';
+
+interface LiveMobileDevice {
+  id: string;
+  address_id: string;
+  alias: string | null;
+  device_name: string;
+  platform: string;
+  is_online: boolean;
+  last_seen_at: string;
+  created_at: string;
+}
+
+function isDeviceFreshOnline(d: LiveMobileDevice): boolean {
+  if (!d.is_online) return false;
+  const ageMs = Date.now() - new Date(d.last_seen_at).getTime();
+  return ageMs < 45000;
+}
 
 const DEFAULT_DEVICE: UserDeviceRow = {
   id: 1,
@@ -72,6 +90,7 @@ export default function UserDashboard() {
   const { session, profile, accessState, loading, signOut } = useAuth();
   const [activeNav, setActiveNav] = useState('Dashboard');
   const [devices, setDevices] = useState<UserDeviceRow[]>([DEFAULT_DEVICE]);
+  const [liveDevices, setLiveDevices] = useState<LiveMobileDevice[]>([]);
   const [deviceIdx, setDeviceIdx] = useState(0);
   const [showAddModal, setShowAddModal] = useState(false);
   const [newDeviceName, setNewDeviceName] = useState('');
@@ -81,7 +100,133 @@ export default function UserDashboard() {
     (location.state as { feature?: string } | null)?.feature || null
   );
 
-  const device = devices[deviceIdx] || DEFAULT_DEVICE;
+  // Live Mobile Screen Monitoring state
+  const [liveSessionId, setLiveSessionId] = useState<string | null>(null);
+  const [liveConnStatus, setLiveConnStatus] = useState<string>('Idle');
+  const [liveFrameUrl, setLiveFrameUrl] = useState<string | null>(null);
+  const [lastFrameAt, setLastFrameAt] = useState<string | null>(null);
+  const liveFrameChanRef = useRef<RealtimeChannel | null>(null);
+  const liveSessChanRef = useRef<RealtimeChannel | null>(null);
+
+  const selectedLiveDevice = liveDevices[deviceIdx] || liveDevices[0] || null;
+  const isLiveDeviceOnline = selectedLiveDevice ? isDeviceFreshOnline(selectedLiveDevice) : false;
+
+  const device: UserDeviceRow = selectedLiveDevice
+    ? {
+        id: deviceIdx + 1,
+        owner_name: profile?.full_name || 'Sandeep Sah',
+        device_name: selectedLiveDevice.alias || selectedLiveDevice.device_name || 'First Device',
+        status: isLiveDeviceOnline ? 'Online' : 'Offline',
+        device_type: selectedLiveDevice.platform === 'Android' ? 'Android Phone' : selectedLiveDevice.platform,
+        added_on: new Date(selectedLiveDevice.created_at).toLocaleDateString('en-GB', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+        }),
+      }
+    : devices[deviceIdx] || DEFAULT_DEVICE;
+
+  const fetchLiveDevices = useCallback(async () => {
+    const { data } = await supabase
+      .from('rd_devices')
+      .select('*')
+      .order('last_seen_at', { ascending: false })
+      .limit(10);
+    if (data && data.length > 0) {
+      setLiveDevices(data as LiveMobileDevice[]);
+    }
+  }, []);
+
+  const stopLiveScreenSession = useCallback(async () => {
+    if (liveSessionId) {
+      await supabase
+        .from('rd_sessions')
+        .update({ status: 'ended', ended_at: new Date().toISOString() })
+        .eq('id', liveSessionId);
+    }
+    if (liveFrameChanRef.current) {
+      supabase.removeChannel(liveFrameChanRef.current);
+      liveFrameChanRef.current = null;
+    }
+    if (liveSessChanRef.current) {
+      supabase.removeChannel(liveSessChanRef.current);
+      liveSessChanRef.current = null;
+    }
+    setLiveSessionId(null);
+    setLiveFrameUrl(null);
+    setLiveConnStatus('Stopped');
+  }, [liveSessionId]);
+
+  const startLiveScreenSession = useCallback(async () => {
+    if (!selectedLiveDevice) {
+      setLiveConnStatus('No mobile app connected yet. Install & open RemoteDesk.apk on the phone.');
+      return;
+    }
+    await stopLiveScreenSession();
+    setLiveConnStatus('Requesting live screen permission on mobile...');
+    setLiveFrameUrl(null);
+
+    const { data, error } = await supabase
+      .from('rd_sessions')
+      .insert({
+        caller_address: 'DASHBOARD',
+        caller_name: profile?.full_name || 'Admin Dashboard',
+        callee_address: selectedLiveDevice.address_id,
+        status: 'ringing',
+        permission_profile: 'screen_sharing',
+        allow_audio: true,
+        allow_control: true,
+        allow_clipboard: true,
+        allow_file_transfer: true,
+      })
+      .select()
+      .single();
+
+    if (error || !data) {
+      setLiveConnStatus(`Connection failed: ${error?.message || 'Retry'}`);
+      return;
+    }
+
+    const sid = (data as { id: string }).id;
+    setLiveSessionId(sid);
+
+    const fChan = supabase
+      .channel(`rd_frames_${sid}`, { config: { broadcast: { self: false } } })
+      .on('broadcast', { event: 'frame' }, ({ payload }) => {
+        if (payload?.dataUrl) {
+          setLiveFrameUrl(String(payload.dataUrl));
+          setLastFrameAt(new Date().toLocaleTimeString());
+          setLiveConnStatus('Live Screen Active');
+        }
+      })
+      .subscribe((status) => {
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          setLiveConnStatus('Reconnecting stream...');
+        }
+      });
+    liveFrameChanRef.current = fChan;
+
+    const sChan = supabase
+      .channel(`rd_dash_sess_${sid}`)
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'rd_sessions', filter: `id=eq.${sid}` },
+        (payload) => {
+          const st = (payload.new as { status: string }).status;
+          if (st === 'accepted') {
+            setLiveConnStatus('Connected — Waiting for first screen frame...');
+          } else if (st === 'rejected') {
+            setLiveConnStatus('User declined screen sharing request');
+            setLiveSessionId(null);
+          } else if (st === 'ended') {
+            setLiveConnStatus('Screen sharing stopped');
+            setLiveSessionId(null);
+          }
+        }
+      )
+      .subscribe();
+    liveSessChanRef.current = sChan;
+  }, [selectedLiveDevice, profile?.full_name, stopLiveScreenSession]);
 
   // Enforce Auth & Subscription Expiry Redirect
   useEffect(() => {
@@ -107,10 +252,16 @@ export default function UserDashboard() {
           setDevices(data as UserDeviceRow[]);
         }
       });
+    fetchLiveDevices();
+    const poll = window.setInterval(fetchLiveDevices, 10000);
+    const onOnline = () => fetchLiveDevices();
+    window.addEventListener('online', onOnline);
     return () => {
       active = false;
+      window.clearInterval(poll);
+      window.removeEventListener('online', onOnline);
     };
-  }, []);
+  }, [fetchLiveDevices]);
 
   if (loading || (session && !accessState)) {
     return (
@@ -429,8 +580,11 @@ export default function UserDashboard() {
                       type="button"
                       className="device-arrow-circle"
                       aria-label="Next device"
-                      title={devices.length > 1 ? `Switch device (${deviceIdx + 1}/${devices.length})` : 'Device details'}
-                      onClick={() => setDeviceIdx((prev) => (prev + 1) % devices.length)}
+                      title="Switch device"
+                      onClick={() => {
+                        const count = liveDevices.length > 0 ? liveDevices.length : devices.length;
+                        setDeviceIdx((prev) => (prev + 1) % Math.max(1, count));
+                      }}
                     >
                       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
                         <path d="M5 12h14M13 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
@@ -453,7 +607,14 @@ export default function UserDashboard() {
                     <span>Status</span>
                     <span>:</span>
                     <span className="device-meta-status">
-                      <span className="online-dot" style={{ width: 9, height: 9 }} />
+                      <span
+                        className="online-dot"
+                        style={{
+                          width: 9,
+                          height: 9,
+                          background: device.status === 'Online' ? '#16b338' : '#ef4444',
+                        }}
+                      />
                       <span>{device.status}</span>
                     </span>
 
@@ -668,8 +829,100 @@ export default function UserDashboard() {
         </div>
       )}
 
-      {/* Feature Preview Modal */}
-      {activeFeatureModal && FEATURE_PREVIEWS[activeFeatureModal] && (
+      {/* Feature & Real Live Screen Modal */}
+      {activeFeatureModal === 'Live Screen' && (
+        <div
+          className="pcg-modal-backdrop"
+          onClick={() => {
+            stopLiveScreenSession();
+            setActiveFeatureModal(null);
+          }}
+        >
+          <div className="pcg-modal pcg-live-modal-wide" onClick={(e) => e.stopPropagation()}>
+            <div className="pcg-modal-header">
+              <h3>Live Screen — {device.device_name}</h3>
+              <button
+                type="button"
+                className="pcg-modal-close"
+                onClick={() => {
+                  stopLiveScreenSession();
+                  setActiveFeatureModal(null);
+                }}
+                aria-label="Close"
+              >
+                ×
+              </button>
+            </div>
+            <div className="pcg-modal-body">
+              <div className="pcg-live-status-bar">
+                <span className={`pcg-live-badge ${device.status === 'Online' ? '' : 'offline'}`}>
+                  <span
+                    className="online-dot"
+                    style={{
+                      width: 8,
+                      height: 8,
+                      background: device.status === 'Online' ? '#16b338' : '#dc2626',
+                    }}
+                  />
+                  Device: {device.status}
+                </span>
+                <span style={{ fontSize: 13, fontWeight: 700, color: '#0b5c22' }}>
+                  {liveConnStatus}
+                  {lastFrameAt && liveFrameUrl ? ` • Updated ${lastFrameAt}` : ''}
+                </span>
+              </div>
+
+              <div className="pcg-live-stage">
+                {liveFrameUrl ? (
+                  <img
+                    src={liveFrameUrl}
+                    alt="Live Mobile Screen"
+                    className="pcg-live-frame-img"
+                  />
+                ) : (
+                  <div style={{ color: '#cbd5e1', fontSize: 14, textAlign: 'center', padding: 24, lineHeight: 1.5 }}>
+                    {selectedLiveDevice
+                      ? 'Click "Start Screen Sharing" below. Once the mobile user approves Android Screen Capture, the full mobile screen (WhatsApp, Home, Chrome, Settings, Gallery) will stream live here.'
+                      : 'Install and open RemoteDesk.apk on the mobile device — it will automatically connect to this Dashboard with zero code or OTP.'}
+                  </div>
+                )}
+              </div>
+
+              <div className="pcg-modal-actions">
+                {liveSessionId ? (
+                  <button
+                    type="button"
+                    className="pcg-btn-stop"
+                    onClick={stopLiveScreenSession}
+                  >
+                    Stop Screen Sharing
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="pcg-btn-submit"
+                    onClick={startLiveScreenSession}
+                  >
+                    Start Screen Sharing
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="pcg-btn-cancel"
+                  onClick={() => {
+                    stopLiveScreenSession();
+                    setActiveFeatureModal(null);
+                  }}
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeFeatureModal && activeFeatureModal !== 'Live Screen' && FEATURE_PREVIEWS[activeFeatureModal] && (
         <div className="pcg-modal-backdrop" onClick={() => setActiveFeatureModal(null)}>
           <div className="pcg-modal" onClick={(e) => e.stopPropagation()}>
             <div className="pcg-modal-header">

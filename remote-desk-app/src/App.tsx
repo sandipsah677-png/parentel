@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import type { User } from '@supabase/supabase-js';
+import type { PluginListenerHandle } from '@capacitor/core';
+import type { RealtimeChannel, User } from '@supabase/supabase-js';
+import { isNativeAndroid, ScreenCapture } from './lib/nativeScreen';
 import {
+  SUPABASE_KEY,
+  SUPABASE_URL,
   detectPlatform,
   formatAddress,
   getOrCreateLocalAddress,
@@ -78,6 +82,9 @@ export default function App() {
   const [keyInputText, setKeyInputText] = useState('');
   const [isRecording, setIsRecording] = useState(false);
   const [audioMuted, setAudioMuted] = useState(false);
+  const [accepting, setAccepting] = useState(false);
+  const [liveFrameUrl, setLiveFrameUrl] = useState<string | null>(null);
+  const [hasWebRtcVideo, setHasWebRtcVideo] = useState(false);
   const [logs, setLogs] = useState<string[]>([]);
 
   const peerRef = useRef<RemoteDeskPeer | null>(null);
@@ -85,6 +92,9 @@ export default function App() {
   const remoteStreamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
+  const frameChannelRef = useRef<RealtimeChannel | null>(null);
+  const nativeFrameSubRef = useRef<PluginListenerHandle | null>(null);
+  const nativeStopSubRef = useRef<PluginListenerHandle | null>(null);
 
   const pushLog = useCallback((msg: string) => {
     const ts = new Date().toLocaleTimeString();
@@ -122,27 +132,39 @@ export default function App() {
       setAuthUser(s?.user ?? null);
     });
 
-    // Register / heartbeat this device in Supabase
-    const registerDevice = async () => {
+    // Register + 10s auto-heartbeat & auto-reconnect on network recovery
+    const sendHeartbeat = async () => {
       const { data: u } = await supabase.auth.getUser();
       await supabase.from('rd_devices').upsert(
         {
           address_id: myAddress,
           user_id: u.user?.id ?? null,
           alias: `${detectPlatform().toLowerCase()}-${myAddress.slice(-4)}@desk`,
-          device_name: `${detectPlatform()} Device`,
+          device_name: `${detectPlatform()} Phone`,
           platform: detectPlatform(),
           is_online: true,
           last_seen_at: new Date().toISOString(),
         },
         { onConflict: 'address_id' }
       );
-      pushLog(`Registered device address ${formatAddress(myAddress)} online`);
+    };
+
+    const registerDevice = async () => {
+      await sendHeartbeat();
+      pushLog(`Auto-connected to Dashboard (${formatAddress(myAddress)})`);
       await loadWorkspaceData();
     };
     registerDevice();
 
-    // Listen for incoming connection requests to myAddress
+    const heartbeatTimer = window.setInterval(sendHeartbeat, 10000);
+    const handleOnline = () => {
+      pushLog('Internet restored — auto-reconnecting to Dashboard...');
+      sendHeartbeat();
+      loadWorkspaceData();
+    };
+    window.addEventListener('online', handleOnline);
+
+    // Listen for incoming Dashboard or Peer connection requests to myAddress
     const incomingChan = supabase
       .channel(`rd_incoming_${myAddress}`)
       .on(
@@ -156,7 +178,7 @@ export default function App() {
         (payload) => {
           const row = payload.new as RdSession;
           if (row.status === 'ringing') {
-            pushLog(`Incoming connection request from ${formatAddress(row.caller_address)}`);
+            pushLog(`Incoming connection request from ${row.caller_name}`);
             setIncomingSession(row);
           }
         }
@@ -164,6 +186,8 @@ export default function App() {
       .subscribe();
 
     return () => {
+      window.clearInterval(heartbeatTimer);
+      window.removeEventListener('online', handleOnline);
       authSub.subscription.unsubscribe();
       supabase.removeChannel(incomingChan);
     };
@@ -237,6 +261,21 @@ export default function App() {
   }, [activeSession?.id, pushLog, showToast]);
 
   const cleanupSessionLocal = () => {
+    if (isNativeAndroid()) {
+      ScreenCapture.stopCapture().catch(() => {});
+    }
+    if (nativeFrameSubRef.current) {
+      nativeFrameSubRef.current.remove().catch(() => {});
+      nativeFrameSubRef.current = null;
+    }
+    if (nativeStopSubRef.current) {
+      nativeStopSubRef.current.remove().catch(() => {});
+      nativeStopSubRef.current = null;
+    }
+    if (frameChannelRef.current) {
+      supabase.removeChannel(frameChannelRef.current);
+      frameChannelRef.current = null;
+    }
     if (recorderRef.current && recorderRef.current.state !== 'inactive') {
       recorderRef.current.stop();
     }
@@ -249,6 +288,8 @@ export default function App() {
     if (videoRef.current) {
       videoRef.current.srcObject = null;
     }
+    setLiveFrameUrl(null);
+    setHasWebRtcVideo(false);
     setActiveSession(null);
     setSessionRole(null);
     setRtcState('idle');
@@ -294,9 +335,22 @@ export default function App() {
     setRtcState('connecting');
     pushLog(`Dialing remote address ${formatAddress(target)} (session ${sess.id.slice(0, 8)})`);
 
+    // Subscribe to Realtime live screen frame relay (works reliably across Android 5G/NATs)
+    const fChan = supabase
+      .channel(`rd_frames_${sess.id}`, { config: { broadcast: { self: false } } })
+      .on('broadcast', { event: 'frame' }, ({ payload }) => {
+        if (payload?.dataUrl) {
+          setLiveFrameUrl(String(payload.dataUrl));
+          setRtcState('live');
+        }
+      })
+      .subscribe();
+    frameChannelRef.current = fChan;
+
     const peer = new RemoteDeskPeer(sess.id, myAddress, 'caller', {
       onRemoteStream: (stream) => {
         remoteStreamRef.current = stream;
+        setHasWebRtcVideo(true);
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
         }
@@ -314,19 +368,42 @@ export default function App() {
   };
 
   const handleAcceptIncoming = async () => {
-    if (!incomingSession) return;
-    let displayStream: MediaStream | null = null;
-    try {
-      displayStream = await navigator.mediaDevices.getDisplayMedia({
-        video: true,
-        audio: incPerms.allow_audio,
-      });
-    } catch {
-      showToast('Screen capture permission is required to accept session');
-      return;
-    }
+    if (!incomingSession || accepting) return;
+    setAccepting(true);
 
     const sess = incomingSession;
+    let displayStream: MediaStream | null = null;
+    const useNative = isNativeAndroid();
+
+    if (useNative) {
+      try {
+        pushLog('Requesting Android full-screen MediaProjection permission...');
+        await ScreenCapture.startCapture({
+          sessionId: sess.id,
+          supabaseUrl: SUPABASE_URL,
+          supabaseKey: SUPABASE_KEY,
+        });
+        pushLog('Android full-screen MediaProjection started cleanly!');
+      } catch (err) {
+        setAccepting(false);
+        showToast('Screen capture permission denied. Tap Start now to share screen.');
+        pushLog(`Android capture error: ${String(err)}`);
+        return;
+      }
+    } else if (typeof navigator.mediaDevices?.getDisplayMedia === 'function') {
+      try {
+        displayStream = await navigator.mediaDevices.getDisplayMedia({
+          video: true,
+          audio: incPerms.allow_audio,
+        });
+      } catch {
+        setAccepting(false);
+        showToast('Screen capture permission is required to accept session');
+        return;
+      }
+    }
+
+    setAccepting(false);
     setIncomingSession(null);
 
     await supabase
@@ -340,15 +417,33 @@ export default function App() {
     setActiveSession({ ...sess, status: 'accepted', ...incPerms });
     setSessionRole('callee');
     setScreen('session');
-    setRtcState('connecting');
+    setRtcState(useNative ? 'live' : 'connecting');
 
-    displayStream.getVideoTracks()[0].onended = () => {
-      handleDisconnect();
-    };
+    if (useNative) {
+      // Native ScreenCaptureService broadcasts directly to Supabase Realtime in the background
+      // even when user switches to Home Screen, WhatsApp, Chrome, Settings, or Gallery!
+      nativeFrameSubRef.current = await ScreenCapture.addListener('screenFrame', (evt) => {
+        setLiveFrameUrl(evt.dataUrl);
+      });
+
+      nativeStopSubRef.current = await ScreenCapture.addListener('captureStopped', () => {
+        handleDisconnect();
+      });
+    } else if (displayStream) {
+      setHasWebRtcVideo(true);
+      displayStream.getVideoTracks()[0].onended = () => {
+        handleDisconnect();
+      };
+      if (videoRef.current) {
+        videoRef.current.srcObject = displayStream;
+      }
+    }
 
     const peer = new RemoteDeskPeer(sess.id, myAddress, 'callee', {
       onRemoteStream: () => {},
-      onConnectionStateChange: (st) => setRtcState(st),
+      onConnectionStateChange: (st) => {
+        if (!useNative) setRtcState(st);
+      },
       onRemoteControlEvent: (evt) => {
         setRemotePointer(evt);
         if (evt.text) {
@@ -364,9 +459,6 @@ export default function App() {
       onLog: pushLog,
     });
     peerRef.current = peer;
-    if (videoRef.current) {
-      videoRef.current.srcObject = displayStream;
-    }
     await peer.start(displayStream);
   };
 
@@ -546,7 +638,7 @@ export default function App() {
 
         <div className="rd-status-pill">
           <span className="rd-dot-online" />
-          <span>{activeSession ? `Session: ${rtcState}` : 'Ready'}</span>
+          <span>{activeSession ? 'Screen Sharing Active' : 'Dashboard Connected'}</span>
         </div>
       </header>
 
@@ -620,6 +712,26 @@ export default function App() {
                       }}
                     >
                       Copy Address
+                    </button>
+                    <button
+                      type="button"
+                      className="rd-btn-outline"
+                      onClick={async () => {
+                        const shareMsg = `Connect to my RemoteDesk Address: ${formatAddress(myAddress)}`;
+                        if (isNativeAndroid()) {
+                          await ScreenCapture.shareText({
+                            text: shareMsg,
+                            title: 'Share RemoteDesk Address',
+                          });
+                        } else if (navigator.share) {
+                          await navigator.share({ title: 'RemoteDesk Address', text: shareMsg }).catch(() => {});
+                        } else {
+                          navigator.clipboard?.writeText(shareMsg);
+                          showToast('Share text copied to clipboard');
+                        }
+                      }}
+                    >
+                      Share
                     </button>
                     <button
                       type="button"
@@ -776,14 +888,36 @@ export default function App() {
               </div>
 
               <div className="rd-session-stage">
-                <video
-                  ref={videoRef}
-                  className="rd-session-video"
-                  autoPlay
-                  playsInline
-                  muted={sessionRole === 'callee' || audioMuted}
-                  onClick={handleVideoClick}
-                />
+                {liveFrameUrl && !hasWebRtcVideo ? (
+                  <img
+                    src={liveFrameUrl}
+                    alt="Live Remote Screen"
+                    className="rd-session-video"
+                    onClick={(e) => {
+                      if (sessionRole !== 'caller' || !peerRef.current || !activeSession?.allow_control) return;
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const x = (e.clientX - rect.left) / rect.width;
+                      const y = (e.clientY - rect.top) / rect.height;
+                      peerRef.current.sendControlEvent({ x, y, action: 'click' });
+                    }}
+                  />
+                ) : (
+                  <video
+                    ref={videoRef}
+                    className="rd-session-video"
+                    autoPlay
+                    playsInline
+                    muted={sessionRole === 'callee' || audioMuted}
+                    onClick={handleVideoClick}
+                  />
+                )}
+                {!liveFrameUrl && !hasWebRtcVideo && (
+                  <div style={{ position: 'absolute', color: '#cbd5e1', fontSize: 14, fontWeight: 600, textAlign: 'center', padding: 16 }}>
+                    {activeSession.status === 'ringing'
+                      ? 'Waiting for remote device to accept screen sharing...'
+                      : 'Connecting live screen stream...'}
+                  </div>
+                )}
                 {remotePointer && (
                   <div
                     className="rd-pointer-dot"
@@ -1199,8 +1333,8 @@ export default function App() {
                 <button type="button" className="rd-btn-outline" onClick={handleDismissIncoming}>
                   Dismiss
                 </button>
-                <button type="button" className="rd-btn-green" onClick={handleAcceptIncoming}>
-                  Accept &amp; Share Screen
+                <button type="button" className="rd-btn-green" disabled={accepting} onClick={handleAcceptIncoming}>
+                  {accepting ? 'Starting Screen Share...' : 'Accept & Share Screen'}
                 </button>
               </div>
             </div>

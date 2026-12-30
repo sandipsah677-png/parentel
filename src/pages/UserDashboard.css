@@ -779,6 +779,52 @@
   border-radius: 999px;
 }
 
+.pcg-live-badge.offline {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.pcg-live-modal-wide {
+  max-width: 560px;
+}
+
+.pcg-live-stage {
+  background: #020617;
+  border-radius: 12px;
+  min-height: 360px;
+  max-height: 520px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  position: relative;
+}
+
+.pcg-live-frame-img {
+  width: 100%;
+  height: 100%;
+  max-height: 520px;
+  object-fit: contain;
+}
+
+.pcg-live-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.pcg-btn-stop {
+  padding: 9px 18px;
+  border-radius: 999px;
+  border: none;
+  background: #dc2626;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 14px;
+}
+
 /* Membership & Trial Section inside User Dashboard */
 .membership-panel-body {
   padding: 18px 22px 20px;
