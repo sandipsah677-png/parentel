@@ -58,7 +58,7 @@ export default function App() {
 
   // Incoming & Active Session State
   const [incomingSession, setIncomingSession] = useState<RdSession | null>(null);
-  const [incPerms, setIncPerms] = useState({
+  const [incPerms] = useState({
     allow_audio: true,
     allow_control: true,
     allow_clipboard: true,
@@ -378,11 +378,9 @@ export default function App() {
     await peer.start(null);
   };
 
-  const handleAcceptIncoming = async () => {
-    if (!incomingSession || accepting) return;
+  const startSharingSession = async (sess: RdSession) => {
     setAccepting(true);
 
-    const sess = incomingSession;
     let displayStream: MediaStream | null = null;
     const useNative = isNativeAndroid();
 
@@ -471,6 +469,11 @@ export default function App() {
     });
     peerRef.current = peer;
     await peer.start(displayStream);
+  };
+
+  const handleAcceptIncoming = async () => {
+    if (!incomingSession || accepting) return;
+    await startSharingSession(incomingSession);
   };
 
   const handleDismissIncoming = async () => {
@@ -757,10 +760,10 @@ export default function App() {
                           })
                           .select()
                           .single();
-                        setAccepting(false);
                         if (!cErr && created) {
-                          setIncomingSession(created as RdSession);
+                          await startSharingSession(created as RdSession);
                         } else {
+                          setAccepting(false);
                           showToast('Unable to start screen share session');
                         }
                       }}
@@ -1231,31 +1234,6 @@ export default function App() {
               </div>
             </div>
             <div className="rd-modal-body">
-              <label className="rd-check-row">
-                <span>Allow Audio Transmission</span>
-                <input
-                  type="checkbox"
-                  checked={incPerms.allow_audio}
-                  onChange={(e) => setIncPerms({ ...incPerms, allow_audio: e.target.checked })}
-                />
-              </label>
-              <label className="rd-check-row">
-                <span>Allow Remote Pointer &amp; Keyboard</span>
-                <input
-                  type="checkbox"
-                  checked={incPerms.allow_control}
-                  onChange={(e) => setIncPerms({ ...incPerms, allow_control: e.target.checked })}
-                />
-              </label>
-              <label className="rd-check-row">
-                <span>Allow File Transfer</span>
-                <input
-                  type="checkbox"
-                  checked={incPerms.allow_file_transfer}
-                  onChange={(e) => setIncPerms({ ...incPerms, allow_file_transfer: e.target.checked })}
-                />
-              </label>
-
               <div className="rd-btn-row" style={{ justifyContent: 'flex-end', marginTop: 6 }}>
                 <button type="button" className="rd-btn-outline" onClick={handleDismissIncoming}>
                   Dismiss
