@@ -12,7 +12,7 @@ export default function WhatsAppButton() {
       target="_blank"
       rel="noopener noreferrer"
       aria-label="Chat on WhatsApp Support"
-      title="WhatsApp Support (+91 8796468318)"
+      title="WhatsApp Support"
       className="pcg-wa-fab"
       style={{
         position: 'fixed',

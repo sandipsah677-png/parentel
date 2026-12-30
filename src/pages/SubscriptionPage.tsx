@@ -95,7 +95,7 @@ export default function SubscriptionPage() {
 
         {isLocked && (
           <div className="sub-alert-banner locked">
-            Account Locked: Your profile has been locked by the Administrator. Contact WhatsApp Support (+91 8796468318).
+            Account Locked: Your profile has been locked by the Administrator. Contact WhatsApp Support for assistance.
           </div>
         )}
 
