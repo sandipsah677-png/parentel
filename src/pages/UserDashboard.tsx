@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import type { RealtimeChannel } from '@supabase/supabase-js';
+import BackButton from '../components/BackButton';
 import WhatsAppButton, { WHATSAPP_URL } from '../components/WhatsAppButton';
 import { useAuth } from '../context/AuthContext';
 import { assetUrl } from '../lib/assets';
@@ -695,6 +696,16 @@ export default function UserDashboard() {
 
         {/* Main Panels */}
         <main className="user-content">
+          {activeNav !== 'Dashboard' && (
+            <div>
+              <BackButton
+                label="← Back to Dashboard"
+                variant="light"
+                onClick={() => setActiveNav('Dashboard')}
+              />
+            </div>
+          )}
+
           {/* Prominent Top App Download & Try Now Banner */}
           <section className="dash-download-bar">
             <div className="dash-download-info">

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import BackButton from '../components/BackButton';
 import { useAuth } from '../context/AuthContext';
 import { assetUrl } from '../lib/assets';
 import { supabase } from '../lib/supabase';
@@ -157,13 +158,13 @@ export default function SignupPage() {
           </button>
         </form>
 
-        <div className="auth-footer-links">
+        <div className="auth-footer-links" style={{ width: '100%' }}>
           <span>
             Already have an account? <Link to="/login">Login</Link>
           </span>
-          <button type="button" onClick={() => navigate('/')}>
-            ← Back to Home
-          </button>
+          <div style={{ width: '100%', marginTop: 6 }}>
+            <BackButton label="← Back to Home" to="/" variant="full" />
+          </div>
         </div>
       </div>
     </div>

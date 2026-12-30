@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import BackButton from '../components/BackButton';
 import WhatsAppButton, { WHATSAPP_URL } from '../components/WhatsAppButton';
 import { assetUrl } from '../lib/assets';
 import './LandingPage.css';
@@ -139,6 +140,9 @@ export default function InfoPage({ slug }: { slug: InfoPageSlug }) {
       {/* Hero */}
       <section className="info-hero">
         <div className="info-hero-inner">
+          <div style={{ marginBottom: 14 }}>
+            <BackButton label="← Back to Home" to="/" variant="light" />
+          </div>
           <span className="info-badge">{meta.badge}</span>
           <h1>{meta.title}</h1>
           <p>{meta.subtitle}</p>

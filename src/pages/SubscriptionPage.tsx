@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
+import BackButton from '../components/BackButton';
 import WhatsAppButton from '../components/WhatsAppButton';
 import { useAuth } from '../context/AuthContext';
 import { assetUrl } from '../lib/assets';
@@ -71,6 +72,7 @@ export default function SubscriptionPage() {
             <span>Parental Control Guide</span>
           </div>
           <div className="sub-top-actions">
+            <BackButton label="← Back" variant="dark" />
             <button
               type="button"
               className="sub-ghost-btn"

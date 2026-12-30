@@ -273,6 +273,28 @@ Deno.serve(async (req) => {
       });
     }
 
+    if (action === 'delete_user') {
+      if (targetUser.role === 'admin') {
+        return new Response(JSON.stringify({ error: 'Cannot delete admin account' }), {
+          status: 400,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+      const { error: delErr } = await adminClient.auth.admin.deleteUser(targetUserId);
+      if (delErr) {
+        return new Response(JSON.stringify({ error: delErr.message }), {
+          status: 500,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+      await adminClient.from('profiles').delete().eq('id', targetUserId);
+
+      return new Response(JSON.stringify({ ok: true, deleted: true }), {
+        status: 200,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
     return new Response(JSON.stringify({ error: 'Unknown admin action' }), {
       status: 400,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },

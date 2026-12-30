@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
+import BackButton from '../components/BackButton';
 import WhatsAppButton, { WHATSAPP_URL } from '../components/WhatsAppButton';
 import { useAuth } from '../context/AuthContext';
 import { assetUrl } from '../lib/assets';
@@ -259,7 +260,13 @@ export default function AdminDashboard() {
 
   const handleAdminUserAction = async (
     userId: string,
-    action: 'lock_user' | 'unlock_user' | 'activate_subscription' | 'extend_subscription' | 'cancel_subscription',
+    action:
+      | 'lock_user'
+      | 'unlock_user'
+      | 'activate_subscription'
+      | 'extend_subscription'
+      | 'cancel_subscription'
+      | 'delete_user',
     successMessage: string
   ) => {
     setBusyUserId(userId);
@@ -404,9 +411,7 @@ export default function AdminDashboard() {
           </form>
 
           <div className="admin-login-back">
-            <button type="button" onClick={() => navigate('/')}>
-              ← Back to Website
-            </button>
+            <BackButton label="← Back to Home" to="/" variant="full" />
           </div>
         </div>
       </div>
@@ -833,6 +838,28 @@ export default function AdminDashboard() {
                                 }
                               >
                                 Cancel
+                              </button>
+
+                              <button
+                                type="button"
+                                className="admin-act-btn lock"
+                                style={{ background: '#991b1b' }}
+                                disabled={busyUserId === u.id}
+                                onClick={() => {
+                                  if (
+                                    window.confirm(
+                                      `Delete user ${u.full_name} (${u.email}) permanently?`
+                                    )
+                                  ) {
+                                    handleAdminUserAction(
+                                      u.id,
+                                      'delete_user',
+                                      `Deleted user ${u.email}`
+                                    );
+                                  }
+                                }}
+                              >
+                                Delete
                               </button>
                             </div>
                           </td>
