@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
+import WhatsAppButton, { WHATSAPP_URL } from '../components/WhatsAppButton';
 import { useAuth } from '../context/AuthContext';
 import { assetUrl } from '../lib/assets';
 import {
@@ -506,13 +507,17 @@ export default function AdminDashboard() {
               <span className="admin-bell-badge">3</span>
             </button>
 
-            <button type="button" className="admin-profile-btn">
+            <button
+              type="button"
+              className="admin-profile-btn"
+              onClick={() => setActiveNav('Settings')}
+            >
               <img
                 src={assetUrl('avatar-admin.png')}
                 alt="Super Admin"
                 className="admin-avatar"
               />
-              <span>Super Admin</span>
+              <span>{profile?.full_name || 'Super Admin'}</span>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                 <path d="M6 9l6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
@@ -523,6 +528,50 @@ export default function AdminDashboard() {
         {/* Dashboard Body */}
         <main className="admin-content">
           {toast && <div className="admin-toast">{toast}</div>}
+
+          {activeNav === 'Support' && (
+            <section className="admin-panel">
+              <div className="admin-panel-header">
+                <div className="admin-panel-title">
+                  <span>Help &amp; Support — WhatsApp Direct Contact</span>
+                </div>
+              </div>
+              <div className="admin-panel-body">
+                <p style={{ fontSize: 15, color: '#374151', lineHeight: 1.55 }}>
+                  Direct WhatsApp Support Number: <strong>+91 8796468318</strong>
+                </p>
+                <div>
+                  <a
+                    href={WHATSAPP_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="admin-btn-explore"
+                    style={{ textDecoration: 'none' }}
+                  >
+                    <span>Open WhatsApp Support (+91 8796468318)</span>
+                  </a>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {activeNav === 'Settings' && (
+            <section className="admin-panel">
+              <div className="admin-panel-header">
+                <div className="admin-panel-title">
+                  <span>Admin Profile &amp; Settings</span>
+                </div>
+              </div>
+              <div className="admin-panel-body">
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+                  <div><strong>Admin Name:</strong> {profile?.full_name || 'Super Admin'}</div>
+                  <div><strong>Admin Email:</strong> {profile?.email || 'admin@parentalcontrol.com'}</div>
+                  <div><strong>Role:</strong> Super Admin</div>
+                  <div><strong>Support WhatsApp:</strong> +91 8796468318</div>
+                </div>
+              </div>
+            </section>
+          )}
 
           {/* 3 Top Metric Cards */}
           <section className="admin-stats-grid">
@@ -1116,6 +1165,7 @@ export default function AdminDashboard() {
           </section>
         </main>
       </div>
+      <WhatsAppButton />
     </div>
   );
 }

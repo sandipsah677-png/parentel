@@ -198,19 +198,19 @@ export default function SubscriptionPage() {
 
         {state === 'trial_expired' && (
           <div className="sub-alert-banner">
-            Activate the Family Plan (₹1,500 / 30 Days) to unlock all Premium Parental Control features.
+            Activate the Family Plan (₹1,999 / 30 Days) to unlock all Premium Parental Control features.
           </div>
         )}
 
         {state === 'expired' && (
           <div className="sub-alert-banner">
-            Your 30-Day Family Plan has expired. Renew your membership for ₹1,500 to restore instant Premium access.
+            Your 30-Day Family Plan has expired. Renew your membership for ₹1,999 to restore instant Premium access.
           </div>
         )}
 
         {state === 'cancelled' && (
           <div className="sub-alert-banner">
-            Your membership is currently inactive. Subscribe to the Family Plan (₹1,500 / 30 Days) to reactivate access.
+            Your membership is currently inactive. Subscribe to the Family Plan (₹1,999 / 30 Days) to reactivate access.
           </div>
         )}
 
@@ -224,7 +224,7 @@ export default function SubscriptionPage() {
           <div className="sub-plan-body">
             <div className="sub-price-box">
               <div className="sub-price-row">
-                <span className="sub-price-amount">₹1,500</span>
+                <span className="sub-price-amount">₹1,999</span>
                 <span className="sub-price-period">/ 1 Month (30 Days)</span>
               </div>
               <div className="sub-price-meta">
@@ -273,7 +273,7 @@ export default function SubscriptionPage() {
                 ? 'Creating Secure Order...'
                 : verifying
                 ? 'Verifying Payment...'
-                : 'Pay Now — ₹1,500'}
+                : 'Pay Now — ₹1,999'}
             </button>
 
             <p className="sub-secure-note">
@@ -294,7 +294,7 @@ export default function SubscriptionPage() {
                   Order: {pendingOrder.order_id}
                 </div>
               </div>
-              <div style={{ fontSize: 20, fontWeight: 800 }}>₹1,500</div>
+              <div style={{ fontSize: 20, fontWeight: 800 }}>₹1,999</div>
             </div>
 
             <div className="sub-gateway-body">
@@ -348,7 +348,7 @@ export default function SubscriptionPage() {
                   })
                 }
               >
-                {verifying ? 'Verifying with Server...' : 'Complete & Verify ₹1,500 Payment'}
+                {verifying ? 'Verifying with Server...' : 'Complete & Verify ₹1,999 Payment'}
               </button>
 
               <button

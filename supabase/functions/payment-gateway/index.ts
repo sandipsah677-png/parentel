@@ -7,7 +7,7 @@ const corsHeaders = {
 };
 
 const PLAN_NAME = 'Family Plan';
-const PLAN_AMOUNT_INR = 1500;
+const PLAN_AMOUNT_INR = 1999;
 const PLAN_VALIDITY_DAYS = 30;
 
 async function hmacSha256Hex(secret: string, message: string): Promise<string> {

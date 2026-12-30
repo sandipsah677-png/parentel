@@ -1,4 +1,5 @@
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import WhatsAppButton, { WHATSAPP_URL } from '../components/WhatsAppButton';
 import { assetUrl } from '../lib/assets';
 import './LandingPage.css';
 
@@ -36,7 +37,7 @@ export default function LandingPage() {
       {/* Top Navbar */}
       <header className="landing-header">
         <div className="landing-container landing-nav">
-          <a href="#top" className="landing-brand">
+          <Link to="/" className="landing-brand">
             <img
               src={assetUrl('logo-shield.png')}
               alt="Parental Control Guide"
@@ -46,30 +47,33 @@ export default function LandingPage() {
               <span>Parental</span>
               <span>Control Guide</span>
             </span>
-          </a>
+          </Link>
 
           <nav className="landing-nav-links" aria-label="Primary">
-            <a href="#top" className="landing-nav-home">
+            <Link to="/" className="landing-nav-home">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M12 3L3 10.5V21H9.5V15H14.5V21H21V10.5L12 3Z" />
               </svg>
               <span>Home</span>
-            </a>
-            <a href="#features" className="landing-nav-link">
+            </Link>
+            <Link to="/features" className="landing-nav-link">
               <span>Features</span>
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3">
-                <path d="M6 9l6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </a>
+            </Link>
             <a href="#pricing" className="landing-nav-link">
               Pricing
             </a>
-            <a href="#dashboard-preview" className="landing-nav-link">
+            <Link to="/how-it-works" className="landing-nav-link">
+              How It Works
+            </Link>
+            <Link to="/about" className="landing-nav-link">
               About
-            </a>
-            <a href="#footer" className="landing-nav-link">
+            </Link>
+            <Link to="/faq" className="landing-nav-link">
+              FAQ
+            </Link>
+            <Link to="/contact" className="landing-nav-link">
               Support
-            </a>
+            </Link>
           </nav>
 
           <div className="landing-nav-actions">
@@ -141,7 +145,7 @@ export default function LandingPage() {
               <button
                 type="button"
                 className="btn-hero-secondary"
-                onClick={() => navigate('/admin')}
+                onClick={() => navigate('/how-it-works')}
               >
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
                   <path d="M6 4l15 8-15 8V4z" />
@@ -274,130 +278,79 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* Pricing & Why Choose Us */}
+      {/* Single Official Price Plan: Family Plan ₹1,999/Month */}
       <section id="pricing" className="landing-pricing-wrapper">
         <div className="landing-container">
           <div className="pricing-panel">
             <div className="pricing-pill-header">
-              <span className="pricing-pill-badge">Our Pricing Plans</span>
+              <span className="pricing-pill-badge">Our Price Plan</span>
             </div>
 
             <div className="pricing-main-grid">
               <div className="pricing-cards-grid">
-                {/* Single Feature Plan */}
-                <div className="pricing-card">
-                  <div className="pricing-card-top">
-                    <div className="pricing-icon-circle" style={{ background: '#d4f5dc' }}>
-                      <svg width="24" height="24" viewBox="0 0 24 24" fill="#16a34a">
-                        <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
-                      </svg>
-                    </div>
-                    <div>
-                      <div className="pricing-card-title">Single Feature Plan</div>
-                      <div className="pricing-card-sub">Choose any feature individually</div>
-                    </div>
-                  </div>
-                  <div className="pricing-amount-row">
-                    <span className="pricing-amount">₹999</span>
-                    <span className="pricing-period">/month</span>
-                  </div>
-                  <ul className="pricing-perks">
-                    <li>
-                      <GreenTick />
-                      <span>Access to 1 Feature</span>
-                    </li>
-                    <li>
-                      <GreenTick />
-                      <span>24x7 Support</span>
-                    </li>
-                  </ul>
-                  <button
-                    type="button"
-                    className="btn-plan-outline"
-                    onClick={() => navigate('/dashboard')}
-                  >
-                    Choose Plan
-                  </button>
-                </div>
-
-                {/* Combo Plan */}
-                <div className="pricing-card popular">
-                  <span className="most-popular-tag">Most Popular</span>
-                  <div className="pricing-card-top">
-                    <div className="pricing-icon-circle" style={{ background: '#fef0c7' }}>
-                      <svg width="24" height="24" viewBox="0 0 24 24" fill="#f59e0b">
-                        <path d="M3 18h18v2H3v-2zm0-2l2-9 4.5 4L12 5l2.5 6L19 7l2 9H3z" />
-                      </svg>
-                    </div>
-                    <div>
-                      <div className="pricing-card-title">Combo Plan</div>
-                      <div className="pricing-card-sub">All Features in One Package</div>
-                    </div>
-                  </div>
-                  <div className="pricing-amount-row">
-                    <span className="pricing-amount">₹2,499</span>
-                    <span className="pricing-period">/month</span>
-                  </div>
-                  <ul className="pricing-perks">
-                    <li>
-                      <GreenTick />
-                      <span>All Features Included</span>
-                    </li>
-                    <li>
-                      <GreenTick />
-                      <span>Priority Support</span>
-                    </li>
-                  </ul>
-                  <button
-                    type="button"
-                    className="btn-plan-solid"
-                    onClick={() => navigate('/dashboard')}
-                  >
-                    Get Combo Plan
-                  </button>
-                </div>
-
-                {/* Family Plan — Updated to ₹1,599 with enhanced features */}
-                <div className="pricing-card">
+                <div className="pricing-card popular pricing-single-card">
+                  <span className="most-popular-tag">All-In-One Complete Package</span>
                   <div className="pricing-card-top">
                     <div className="pricing-icon-circle" style={{ background: '#dbeafe' }}>
-                      <svg width="24" height="24" viewBox="0 0 24 24" fill="#2563eb">
+                      <svg width="26" height="26" viewBox="0 0 24 24" fill="#2563eb">
                         <path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z" />
                       </svg>
                     </div>
                     <div>
-                      <div className="pricing-card-title">Family Plan</div>
-                      <div className="pricing-card-sub">Monitor Multiple Devices</div>
+                      <div className="pricing-card-title" style={{ fontSize: 22 }}>Family Plan</div>
+                      <div className="pricing-card-sub" style={{ fontSize: 14 }}>
+                        All Parental Control Features Included in One Simple Plan
+                      </div>
                     </div>
                   </div>
+
                   <div className="pricing-amount-row">
-                    <span className="pricing-amount">₹1,599</span>
-                    <span className="pricing-period">/month</span>
+                    <span className="pricing-amount">₹1,999</span>
+                    <span className="pricing-period">/month (30 Days Validity)</span>
                   </div>
-                  <ul className="pricing-perks">
+
+                  <ul className="pricing-perks pricing-perks-two-col">
                     <li>
                       <GreenTick />
-                      <span>Up to 5 Devices</span>
+                      <span>Live Screen Monitoring</span>
                     </li>
                     <li>
                       <GreenTick />
-                      <span>Live Screen &amp; Instant Alerts</span>
+                      <span>Live SMS Tracking</span>
                     </li>
                     <li>
                       <GreenTick />
-                      <span>Calls, SMS &amp; Gallery Access</span>
+                      <span>Gallery Access (Photos &amp; Videos)</span>
                     </li>
                     <li>
                       <GreenTick />
-                      <span>24x7 Priority Support</span>
+                      <span>Call Logs &amp; Call Recording</span>
+                    </li>
+                    <li>
+                      <GreenTick />
+                      <span>QR Code Device Connect</span>
+                    </li>
+                    <li>
+                      <GreenTick />
+                      <span>Keyboard Logger</span>
+                    </li>
+                    <li>
+                      <GreenTick />
+                      <span>Up to 5 Family Devices</span>
+                    </li>
+                    <li>
+                      <GreenTick />
+                      <span>24x7 WhatsApp &amp; Priority Support</span>
                     </li>
                   </ul>
+
                   <button
                     type="button"
-                    className="btn-plan-outline"
-                    onClick={() => navigate('/dashboard')}
+                    className="btn-plan-solid"
+                    style={{ padding: '14px 20px', fontSize: 17 }}
+                    onClick={() => navigate('/subscription')}
                   >
-                    Choose Plan
+                    Get Family Plan — ₹1,999/Month
                   </button>
                 </div>
               </div>
@@ -443,7 +396,7 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* Smart Dashboard Section */}
+      {/* Smart Dashboard Section — Full Unclipped Responsive Layout */}
       <section id="dashboard-preview" className="landing-dashboard-section">
         <div className="landing-container dashboard-preview-grid">
           <div className="dashboard-mockup-wrap">
@@ -465,7 +418,9 @@ export default function LandingPage() {
             </div>
             <p>
               Manage everything from one place with our intuitive and
-              user-friendly dashboard.
+              user-friendly dashboard. View Live Screen, Live SMS, Gallery,
+              Call Logs, QR Code, and Device Controls effortlessly across
+              desktop and mobile.
             </p>
             <button
               type="button"
@@ -484,7 +439,7 @@ export default function LandingPage() {
       {/* Footer */}
       <footer id="footer" className="landing-footer">
         <div className="landing-container footer-top">
-          <div className="footer-brand">
+          <Link to="/" className="footer-brand">
             <img
               src={assetUrl('logo-shield.png')}
               alt="Parental Control Guide"
@@ -494,43 +449,32 @@ export default function LandingPage() {
               <span>Parental Control</span>
               <span>Guide</span>
             </div>
-          </div>
+          </Link>
 
           <div className="footer-links">
-            <a href="#top">Home</a>
+            <Link to="/">Home</Link>
             <span className="sep">|</span>
-            <a href="#features">Features</a>
+            <Link to="/features">Features</Link>
             <span className="sep">|</span>
             <a href="#pricing">Pricing</a>
             <span className="sep">|</span>
-            <a href="#dashboard-preview">About</a>
+            <Link to="/how-it-works">How It Works</Link>
             <span className="sep">|</span>
-            <a href="#footer">Support</a>
+            <Link to="/about">About</Link>
             <span className="sep">|</span>
-            <a href="#footer">Privacy Policy</a>
+            <Link to="/faq">FAQ</Link>
             <span className="sep">|</span>
-            <a href="#footer">Terms &amp; Conditions</a>
+            <Link to="/contact">Contact</Link>
+            <span className="sep">|</span>
+            <Link to="/privacy-policy">Privacy Policy</Link>
+            <span className="sep">|</span>
+            <Link to="/terms">Terms &amp; Conditions</Link>
           </div>
 
           <div className="footer-social">
             <span>Follow Us:</span>
-            <a href="#footer" className="social-circle" style={{ background: '#1877f2' }} aria-label="Facebook">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M14 13.5h2.5l1-4H14v-2c0-1.03 0-2 2-2h1.5V2.14c-.326-.043-1.557-.14-2.857-.14C11.928 2 10 3.657 10 6.7v2.8H7v4h3V22h4v-8.5z" />
-              </svg>
-            </a>
-            <a href="#footer" className="social-circle" style={{ background: '#ef4444' }} aria-label="YouTube">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M21.8 8s-.2-1.4-.8-2c-.8-.8-1.6-.8-2-.9C16.2 5 12 5 12 5s-4.2 0-7 .1c-.4.1-1.2.1-2 .9-.6.6-.8 2-.8 2S2 9.6 2 11.2v1.5c0 1.6.2 3.2.2 3.2s.2 1.4.8 2c.8.8 1.8.8 2.2.9 1.6.1 6.8.2 6.8.2s4.2 0 7-.1c.4-.1 1.2-.1 2-.9.6-.6.8-2 .8-2s.2-1.6.2-3.2v-1.5C22 9.6 21.8 8 21.8 8zM9.8 14.5v-5l5.2 2.5-5.2 2.5z" />
-              </svg>
-            </a>
-            <a href="#footer" className="social-circle" style={{ background: '#26a5e4' }} aria-label="Telegram">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M20.665 3.717l-17.73 6.837c-1.21.486-1.203 1.161-.222 1.462l4.552 1.42 10.532-6.645c.498-.303.953-.14.579.192l-8.533 7.701-.314 4.692c.46 0 .663-.211.921-.46l2.211-2.15 4.599 3.397c.848.467 1.457.227 1.668-.785l3.019-14.228c.309-1.239-.473-1.8-1.282-1.434z" />
-              </svg>
-            </a>
-            <a href="#footer" className="social-circle" style={{ background: '#22c55e' }} aria-label="WhatsApp">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+            <a href={WHATSAPP_URL} target="_blank" rel="noopener noreferrer" className="social-circle" style={{ background: '#22c55e' }} aria-label="WhatsApp Support">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91S17.5 2 12.04 2zm5.77 14.01c-.24.68-1.4 1.3-1.95 1.38-.51.08-1.15.11-1.86-.12-.43-.14-.98-.32-1.68-.62-2.96-1.28-4.89-4.26-5.04-4.46-.15-.2-1.2-1.6-1.2-3.05s.76-2.16 1.03-2.46c.27-.3.59-.37.79-.37h.57c.18 0 .43-.07.67.51.24.59.84 2.04.91 2.19.07.15.12.32.02.52-.1.2-.15.32-.3.5-.15.17-.31.38-.44.51-.15.15-.3.31-.13.6.17.3.76 1.26 1.64 2.04 1.13 1.01 2.08 1.32 2.38 1.47.3.15.47.12.64-.07.17-.2.74-.86.94-1.16.2-.3.4-.25.67-.15.27.1 1.72.81 2.02.96.3.15.5.22.57.34.07.12.07.71-.17 1.39z" />
               </svg>
             </a>
@@ -549,6 +493,8 @@ export default function LandingPage() {
           </div>
         </div>
       </footer>
+
+      <WhatsAppButton />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import type { RealtimeChannel } from '@supabase/supabase-js';
+import WhatsAppButton, { WHATSAPP_URL } from '../components/WhatsAppButton';
 import { useAuth } from '../context/AuthContext';
 import { assetUrl } from '../lib/assets';
 import { supabase, type UserDeviceRow } from '../lib/supabase';
@@ -17,6 +18,18 @@ interface LiveMobileDevice {
   created_at: string;
 }
 
+const MY_DEVICE_FEATURES = [
+  'Live Screen',
+  'Live SMS',
+  'Gallery',
+  'Call Logs',
+  'Call Recording',
+  'QR Code',
+  'Keyboard Logger',
+] as const;
+
+type DeviceFeatureTab = (typeof MY_DEVICE_FEATURES)[number];
+
 function isDeviceFreshOnline(d: LiveMobileDevice): boolean {
   if (!d.is_online) return false;
   const ageMs = Date.now() - new Date(d.last_seen_at).getTime();
@@ -32,18 +45,12 @@ const DEFAULT_DEVICE: UserDeviceRow = {
   added_on: '28 Dec 2027',
 };
 
-const FEATURE_PREVIEWS: Record<string, { badge: string; items: { label: string; value: string }[] }> = {
-  'Live Screen': {
-    badge: 'Live Stream Active',
-    items: [
-      { label: 'Active App', value: 'YouTube Kids' },
-      { label: 'Screen Resolution', value: '1080 × 2400 (HD)' },
-      { label: 'Battery & Network', value: '84% • Wi-Fi Connected' },
-      { label: 'Last Frame Sync', value: 'Just now' },
-    ],
-  },
+const FEATURE_INFO: Record<
+  Exclude<DeviceFeatureTab, 'Live Screen' | 'QR Code'>,
+  { badge: string; items: { label: string; value: string }[] }
+> = {
   'Live SMS': {
-    badge: 'Real-Time Sync',
+    badge: 'Real-Time Sync Ready',
     items: [
       { label: 'School Bus Alert', value: 'Arriving in 10 mins • 08:15 AM' },
       { label: 'Tuition Teacher', value: 'Homework submitted • 04:40 PM' },
@@ -51,27 +58,27 @@ const FEATURE_PREVIEWS: Record<string, { badge: string; items: { label: string; 
     ],
   },
   Gallery: {
-    badge: 'Protected Backup',
+    badge: 'Protected Backup Ready',
     items: [
       { label: 'Recent Photos', value: '24 New Photos Today' },
       { label: 'Recent Videos', value: '3 Short Clips' },
       { label: 'Storage Sync', value: 'Up to Date' },
     ],
   },
-  'Call Recording': {
-    badge: 'Auto Recording On',
-    items: [
-      { label: 'Mom (Incoming)', value: '04m 18s • 02:10 PM' },
-      { label: 'Dad (Outgoing)', value: '02m 45s • 05:30 PM' },
-      { label: 'Saved Recordings', value: '38 Clips' },
-    ],
-  },
   'Call Logs': {
-    badge: 'Live Call History',
+    badge: 'Call History Ready',
     items: [
       { label: 'Incoming Calls', value: '12 Today' },
       { label: 'Outgoing Calls', value: '8 Today' },
       { label: 'Missed Calls', value: '1 Today' },
+    ],
+  },
+  'Call Recording': {
+    badge: 'Auto Recording Ready',
+    items: [
+      { label: 'Mom (Incoming)', value: '04m 18s • 02:10 PM' },
+      { label: 'Dad (Outgoing)', value: '02m 45s • 05:30 PM' },
+      { label: 'Saved Recordings', value: '38 Clips' },
     ],
   },
   'Keyboard Logger': {
@@ -87,8 +94,16 @@ const FEATURE_PREVIEWS: Record<string, { badge: string; items: { label: string; 
 export default function UserDashboard() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { session, profile, accessState, loading, signOut } = useAuth();
-  const [activeNav, setActiveNav] = useState('Dashboard');
+  const { session, profile, accessState, loading, refreshAccessState, signOut } = useAuth();
+
+  const initialFeature = (location.state as { feature?: string } | null)?.feature;
+  const [activeNav, setActiveNav] = useState<string>(initialFeature ? 'My Devices' : 'Dashboard');
+  const [selectedFeature, setSelectedFeature] = useState<DeviceFeatureTab>(
+    initialFeature && MY_DEVICE_FEATURES.includes(initialFeature as DeviceFeatureTab)
+      ? (initialFeature as DeviceFeatureTab)
+      : 'Live Screen'
+  );
+
   const [devices, setDevices] = useState<UserDeviceRow[]>([DEFAULT_DEVICE]);
   const [liveDevices, setLiveDevices] = useState<LiveMobileDevice[]>([]);
   const [deviceIdx, setDeviceIdx] = useState(0);
@@ -96,17 +111,28 @@ export default function UserDashboard() {
   const [newDeviceName, setNewDeviceName] = useState('');
   const [newDeviceType, setNewDeviceType] = useState('Android Phone');
   const [savingDevice, setSavingDevice] = useState(false);
-  const [activeFeatureModal, setActiveFeatureModal] = useState<string | null>(
-    (location.state as { feature?: string } | null)?.feature || null
-  );
 
   // Live Mobile Screen Monitoring state
   const [liveSessionId, setLiveSessionId] = useState<string | null>(null);
-  const [liveConnStatus, setLiveConnStatus] = useState<string>('Idle');
+  const [liveConnStatus, setLiveConnStatus] = useState<string>('Ready to Connect');
   const [liveFrameUrl, setLiveFrameUrl] = useState<string | null>(null);
   const [lastFrameAt, setLastFrameAt] = useState<string | null>(null);
   const liveFrameChanRef = useRef<RealtimeChannel | null>(null);
   const liveSessChanRef = useRef<RealtimeChannel | null>(null);
+
+  // Profile Edit State
+  const [editName, setEditName] = useState('');
+  const [editMobile, setEditMobile] = useState('');
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileMsg, setProfileMsg] = useState('');
+
+  // Settings State
+  const [videoQuality, setVideoQuality] = useState<'best_quality' | 'balanced' | 'optimize_speed'>('balanced');
+  const [audioEnabled, setAudioEnabled] = useState(true);
+  const [autoRecord, setAutoRecord] = useState(false);
+  const [privacyMode, setPrivacyMode] = useState(false);
+  const [newPassword, setNewPassword] = useState('');
+  const [settingsMsg, setSettingsMsg] = useState('');
 
   const selectedLiveDevice = liveDevices[deviceIdx] || liveDevices[0] || null;
   const isLiveDeviceOnline = selectedLiveDevice ? isDeviceFreshOnline(selectedLiveDevice) : false;
@@ -125,6 +151,13 @@ export default function UserDashboard() {
         }),
       }
     : devices[deviceIdx] || DEFAULT_DEVICE;
+
+  useEffect(() => {
+    if (profile) {
+      setEditName(profile.full_name || '');
+      setEditMobile(profile.mobile_number || '');
+    }
+  }, [profile]);
 
   const fetchLiveDevices = useCallback(async () => {
     const { data } = await supabase
@@ -159,35 +192,51 @@ export default function UserDashboard() {
 
   const startLiveScreenSession = useCallback(async () => {
     if (!selectedLiveDevice) {
-      setLiveConnStatus('No mobile app connected yet. Install & open RemoteDesk.apk on the phone.');
+      setLiveConnStatus('No mobile app connected yet. Install & open RemoteDesk-v2.apk on the phone.');
       return;
     }
     await stopLiveScreenSession();
-    setLiveConnStatus('Requesting live screen permission on mobile...');
-    setLiveFrameUrl(null);
 
-    const { data, error } = await supabase
+    const { data: existingActive } = await supabase
       .from('rd_sessions')
-      .insert({
-        caller_address: 'DASHBOARD',
-        caller_name: profile?.full_name || 'Admin Dashboard',
-        callee_address: selectedLiveDevice.address_id,
-        status: 'ringing',
-        permission_profile: 'screen_sharing',
-        allow_audio: true,
-        allow_control: true,
-        allow_clipboard: true,
-        allow_file_transfer: true,
-      })
-      .select()
-      .single();
+      .select('id, status')
+      .eq('callee_address', selectedLiveDevice.address_id)
+      .eq('status', 'accepted')
+      .order('started_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
 
-    if (error || !data) {
-      setLiveConnStatus(`Connection failed: ${error?.message || 'Retry'}`);
-      return;
+    let sid: string;
+    if (existingActive?.id) {
+      sid = existingActive.id;
+      setLiveConnStatus('Attaching to active mobile live stream...');
+    } else {
+      setLiveConnStatus('Requesting live screen permission on mobile...');
+      setLiveFrameUrl(null);
+
+      const { data, error } = await supabase
+        .from('rd_sessions')
+        .insert({
+          caller_address: 'DASHBOARD',
+          caller_name: profile?.full_name || 'Admin Dashboard',
+          callee_address: selectedLiveDevice.address_id,
+          status: 'ringing',
+          permission_profile: 'screen_sharing',
+          allow_audio: audioEnabled,
+          allow_control: true,
+          allow_clipboard: true,
+          allow_file_transfer: true,
+        })
+        .select()
+        .single();
+
+      if (error || !data) {
+        setLiveConnStatus(`Connection failed: ${error?.message || 'Retry'}`);
+        return;
+      }
+      sid = (data as { id: string }).id;
     }
 
-    const sid = (data as { id: string }).id;
     setLiveSessionId(sid);
 
     const fChan = supabase
@@ -226,9 +275,14 @@ export default function UserDashboard() {
       )
       .subscribe();
     liveSessChanRef.current = sChan;
-  }, [selectedLiveDevice, profile?.full_name, stopLiveScreenSession]);
+  }, [selectedLiveDevice, profile?.full_name, audioEnabled, stopLiveScreenSession]);
 
-  // Enforce Auth & Subscription Expiry Redirect
+  // Open My Device section with the clicked feature highlighted
+  const openDeviceFeature = (feat: DeviceFeatureTab) => {
+    setSelectedFeature(feat);
+    setActiveNav('My Devices');
+  };
+
   useEffect(() => {
     if (loading) return;
     if (!session) {
@@ -273,13 +327,12 @@ export default function UserDashboard() {
             style={{ width: 64, height: 64, margin: '0 auto 12px' }}
           />
           <h1 style={{ color: '#0b6623' }}>Verifying Access...</h1>
-          <p>Checking your trial timer and subscription status securely.</p>
+          <p>Checking your subscription and device status securely.</p>
         </div>
       </div>
     );
   }
 
-  // Account Locked Screen (Admin Manual Lock)
   if (accessState?.access_state === 'locked') {
     return (
       <div className="locked-account-screen">
@@ -291,14 +344,14 @@ export default function UserDashboard() {
           <p>
             Your profile has been locked by the Administrator.
             {profile?.locked_reason ? ` Reason: ${profile.locked_reason}.` : ''}{' '}
-            All premium features are restricted until Admin unlocks your account.
+            Contact support on WhatsApp (+91 8796468318) for help.
           </p>
           <button
             type="button"
             className="btn-renew-membership"
             onClick={async () => {
               await signOut();
-              navigate('/');
+              navigate('/login');
             }}
           >
             Logout
@@ -311,6 +364,47 @@ export default function UserDashboard() {
   const displayName = profile?.full_name || 'Sandeep Sah';
   const planBadgeText =
     accessState?.access_state === 'admin' ? 'Admin Access' : 'Family Plan';
+
+  const handleSaveProfile = async (e: FormEvent) => {
+    e.preventDefault();
+    setProfileSaving(true);
+    setProfileMsg('');
+    const { error } = await supabase.rpc('update_my_profile', {
+      p_full_name: editName.trim(),
+      p_mobile_number: editMobile.trim(),
+    });
+    setProfileSaving(false);
+    if (error) {
+      setProfileMsg(`Error: ${error.message}`);
+    } else {
+      await refreshAccessState();
+      setProfileMsg('Profile updated successfully!');
+    }
+  };
+
+  const handleSaveSettings = async (e: FormEvent) => {
+    e.preventDefault();
+    setSettingsMsg('');
+    if (selectedLiveDevice) {
+      await supabase.from('rd_settings').upsert({
+        address_id: selectedLiveDevice.address_id,
+        video_quality: videoQuality,
+        audio_enabled: audioEnabled,
+        auto_record: autoRecord,
+        privacy_mode: privacyMode,
+        updated_at: new Date().toISOString(),
+      });
+    }
+    if (newPassword.trim().length >= 6) {
+      const { error } = await supabase.auth.updateUser({ password: newPassword.trim() });
+      if (error) {
+        setSettingsMsg(`Password error: ${error.message}`);
+        return;
+      }
+      setNewPassword('');
+    }
+    setSettingsMsg('Settings saved successfully!');
+  };
 
   const handleAddDevice = async (e: FormEvent) => {
     e.preventDefault();
@@ -382,12 +476,10 @@ export default function UserDashboard() {
       ),
     },
     {
-      label: 'Reports',
+      label: 'Profile',
       icon: (
         <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-          <rect x="4" y="13" width="4" height="8" rx="1" />
-          <rect x="10" y="9" width="4" height="12" rx="1" />
-          <rect x="16" y="4" width="4" height="17" rx="1" />
+          <path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z" />
         </svg>
       ),
     },
@@ -426,6 +518,10 @@ export default function UserDashboard() {
     },
   ];
 
+  const qrValue = selectedLiveDevice
+    ? `https://sandipsah677-png.github.io/parentel/dashboard?device=${selectedLiveDevice.address_id}`
+    : 'https://sandipsah677-png.github.io/parentel/dashboard';
+
   return (
     <div className="user-dash-layout">
       {/* Left Sidebar */}
@@ -442,7 +538,14 @@ export default function UserDashboard() {
           </div>
         </div>
 
-        <div className="user-profile-box">
+        <div
+          className="user-profile-box"
+          role="button"
+          tabIndex={0}
+          style={{ cursor: 'pointer' }}
+          onClick={() => setActiveNav('Profile')}
+          onKeyDown={(e) => e.key === 'Enter' && setActiveNav('Profile')}
+        >
           <img
             src={assetUrl('avatar-sandeep.png')}
             alt={displayName}
@@ -460,29 +563,36 @@ export default function UserDashboard() {
         </div>
 
         <nav className="user-nav" aria-label="User navigation">
-          {navItems.map((item) => (
-            <button
-              key={item.label}
-              type="button"
-              className={`user-nav-item ${activeNav === item.label ? 'active' : ''}`}
-              onClick={async () => {
-                if (item.label === 'Logout') {
-                  await signOut();
-                  navigate('/');
-                } else if (item.label === 'Subscription') {
-                  navigate('/subscription');
-                } else {
-                  setActiveNav(item.label);
-                  if (item.label === 'Gallery' || item.label === 'Call Logs') {
-                    setActiveFeatureModal(item.label);
+          {navItems.map((item) => {
+            const isHighlighted =
+              activeNav === item.label ||
+              (activeNav === 'My Devices' && item.label === 'My Devices');
+            return (
+              <button
+                key={item.label}
+                type="button"
+                className={`user-nav-item ${isHighlighted ? 'active' : ''}`}
+                onClick={async () => {
+                  if (item.label === 'Logout') {
+                    await stopLiveScreenSession();
+                    await signOut();
+                    navigate('/login');
+                  } else if (item.label === 'Subscription') {
+                    navigate('/subscription');
+                  } else if (item.label === 'Gallery') {
+                    openDeviceFeature('Gallery');
+                  } else if (item.label === 'Call Logs') {
+                    openDeviceFeature('Call Logs');
+                  } else {
+                    setActiveNav(item.label);
                   }
-                }
-              }}
-            >
-              {item.icon}
-              <span>{item.label}</span>
-            </button>
-          ))}
+                }}
+              >
+                {item.icon}
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
         </nav>
 
         <div className="user-sidebar-footer">
@@ -505,14 +615,23 @@ export default function UserDashboard() {
       <div className="user-main">
         {/* Top Bar */}
         <header className="user-topbar">
-          <button type="button" className="topbar-bell-btn" aria-label="Notifications">
+          <button
+            type="button"
+            className="topbar-bell-btn"
+            aria-label="Help & Support"
+            onClick={() => setActiveNav('Help & Support')}
+          >
             <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
               <path d="M12 22a2 2 0 002-2h-4a2 2 0 002 2zm6-6v-5c0-3.07-1.63-5.64-4.5-6.32V4a1.5 1.5 0 00-3 0v.68C7.64 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z" />
             </svg>
             <span className="topbar-bell-badge">2</span>
           </button>
 
-          <button type="button" className="topbar-profile-btn">
+          <button
+            type="button"
+            className="topbar-profile-btn"
+            onClick={() => setActiveNav('Profile')}
+          >
             <img
               src={assetUrl('avatar-sandeep.png')}
               alt={displayName}
@@ -542,230 +661,509 @@ export default function UserDashboard() {
 
         {/* Main Panels */}
         <main className="user-content">
-          <div className="user-cards-row">
-            {/* My Devices Card */}
-            <section className="dash-panel">
-              <div className="dash-panel-header">
-                <div className="dash-panel-title">
-                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1">
-                    <rect x="2.5" y="4" width="19" height="13" rx="2" />
-                    <path d="M8 20h8M12 17v3" strokeLinecap="round" />
-                  </svg>
-                  <span>My Devices</span>
-                </div>
-                <button
-                  type="button"
-                  className="btn-add-device"
-                  onClick={() => setShowAddModal(true)}
-                >
-                  <span style={{ fontSize: 18, lineHeight: 1 }}>+</span>
-                  <span>Add Device</span>
-                </button>
-              </div>
-
-              <div className="my-devices-body">
-                <img
-                  src={assetUrl('device-phone.png')}
-                  alt={device.device_name}
-                  className="device-phone-img"
-                />
-
-                <div className="device-details-col">
-                  <div className="device-name-row">
-                    <div className="device-name-left">
-                      <span className="online-dot" />
-                      <span>{device.device_name}</span>
+          {/* DEFAULT DASHBOARD HOME VIEW */}
+          {activeNav === 'Dashboard' && (
+            <>
+              <div className="user-cards-row">
+                {/* My Devices Card */}
+                <section className="dash-panel">
+                  <div className="dash-panel-header">
+                    <div className="dash-panel-title">
+                      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1">
+                        <rect x="2.5" y="4" width="19" height="13" rx="2" />
+                        <path d="M8 20h8M12 17v3" strokeLinecap="round" />
+                      </svg>
+                      <span>My Devices</span>
                     </div>
                     <button
                       type="button"
-                      className="device-arrow-circle"
-                      aria-label="Next device"
-                      title="Switch device"
-                      onClick={() => {
-                        const count = liveDevices.length > 0 ? liveDevices.length : devices.length;
-                        setDeviceIdx((prev) => (prev + 1) % Math.max(1, count));
-                      }}
+                      className="btn-add-device"
+                      onClick={() => setShowAddModal(true)}
                     >
-                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
+                      <span style={{ fontSize: 18, lineHeight: 1 }}>+</span>
+                      <span>Add Device</span>
+                    </button>
+                  </div>
+
+                  <div className="my-devices-body">
+                    <img
+                      src={assetUrl('device-phone.png')}
+                      alt={device.device_name}
+                      className="device-phone-img"
+                    />
+
+                    <div className="device-details-col">
+                      <div className="device-name-row">
+                        <div className="device-name-left">
+                          <span
+                            className="online-dot"
+                            style={{ background: device.status === 'Online' ? '#16b338' : '#ef4444' }}
+                          />
+                          <span>{device.device_name}</span>
+                        </div>
+                        <button
+                          type="button"
+                          className="device-arrow-circle"
+                          aria-label="Next device"
+                          title="Switch device"
+                          onClick={() => {
+                            const count = liveDevices.length > 0 ? liveDevices.length : devices.length;
+                            setDeviceIdx((prev) => (prev + 1) % Math.max(1, count));
+                          }}
+                        >
+                          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
+                            <path d="M5 12h14M13 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
+                          </svg>
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        className="btn-live-screen"
+                        onClick={() => openDeviceFeature('Live Screen')}
+                      >
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                          <path d="M6 4l15 8-15 8V4z" />
+                        </svg>
+                        <span>Live Screen</span>
+                      </button>
+
+                      <div className="device-meta-grid">
+                        <span>Status</span>
+                        <span>:</span>
+                        <span className="device-meta-status">
+                          <span
+                            className="online-dot"
+                            style={{
+                              width: 9,
+                              height: 9,
+                              background: device.status === 'Online' ? '#16b338' : '#ef4444',
+                            }}
+                          />
+                          <span>{device.status}</span>
+                        </span>
+
+                        <span>Device</span>
+                        <span>:</span>
+                        <span>{device.device_type}</span>
+
+                        <span>Added On</span>
+                        <span>:</span>
+                        <span>{device.added_on}</span>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                {/* Quick Features Card */}
+                <section className="dash-panel">
+                  <div className="dash-panel-header">
+                    <div className="dash-panel-title">
+                      <svg width="24" height="24" viewBox="0 0 24 24" fill="#facc15">
+                        <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+                      </svg>
+                      <span>Quick Features</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn-view-all"
+                      onClick={() => openDeviceFeature('Live Screen')}
+                    >
+                      <span>View All</span>
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
                         <path d="M5 12h14M13 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
                       </svg>
                     </button>
                   </div>
 
-                  <button
-                    type="button"
-                    className="btn-live-screen"
-                    onClick={() => setActiveFeatureModal('Live Screen')}
-                  >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-                      <path d="M6 4l15 8-15 8V4z" />
-                    </svg>
-                    <span>Live Screen</span>
-                  </button>
+                  <div className="quick-features-body">
+                    <button
+                      type="button"
+                      className="quick-feature-tile"
+                      onClick={() => openDeviceFeature('Live SMS')}
+                    >
+                      <div className="qf-icon-wrap qf-icon-circle" style={{ background: '#1d7cf8' }}>
+                        <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor">
+                          <path d="M20 2H4c-1.1 0-2 .9-2 2v13c0 1.1.9 2 2 2h3v3.5L11.5 19H20c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM8 11.5a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm4 0a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm4 0a1.5 1.5 0 110-3 1.5 1.5 0 010 3z" />
+                        </svg>
+                      </div>
+                      <span className="quick-feature-label">Live SMS</span>
+                    </button>
 
-                  <div className="device-meta-grid">
-                    <span>Status</span>
-                    <span>:</span>
-                    <span className="device-meta-status">
-                      <span
-                        className="online-dot"
-                        style={{
-                          width: 9,
-                          height: 9,
-                          background: device.status === 'Online' ? '#16b338' : '#ef4444',
-                        }}
-                      />
-                      <span>{device.status}</span>
-                    </span>
+                    <button
+                      type="button"
+                      className="quick-feature-tile"
+                      onClick={() => openDeviceFeature('Gallery')}
+                    >
+                      <div className="qf-icon-wrap qf-icon-rounded" style={{ background: '#19b33b' }}>
+                        <svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor">
+                          <path d="M16.5 7a2 2 0 110 4 2 2 0 010-4zM4 18l5-6.5 3.5 4.5 2.5-3L20 18H4z" />
+                        </svg>
+                      </div>
+                      <span className="quick-feature-label">Gallery</span>
+                    </button>
 
-                    <span>Device</span>
-                    <span>:</span>
-                    <span>{device.device_type}</span>
+                    <button
+                      type="button"
+                      className="quick-feature-tile"
+                      onClick={() => openDeviceFeature('Call Recording')}
+                    >
+                      <div className="qf-icon-wrap qf-icon-circle" style={{ background: '#ef3340' }}>
+                        <svg width="27" height="27" viewBox="0 0 24 24" fill="currentColor">
+                          <path d="M12 14a3 3 0 003-3V5a3 3 0 10-6 0v6a3 3 0 003 3zm5-3a1 1 0 10-2 0 3 3 0 01-6 0 1 1 0 10-2 0 5 5 0 004 4.9V19H9a1 1 0 100 2h6a1 1 0 100-2h-2v-3.1A5 5 0 0017 11z" />
+                        </svg>
+                      </div>
+                      <span className="quick-feature-label">Call Recording</span>
+                    </button>
 
-                    <span>Added On</span>
-                    <span>:</span>
-                    <span>{device.added_on}</span>
+                    <button
+                      type="button"
+                      className="quick-feature-tile"
+                      onClick={() => openDeviceFeature('Call Logs')}
+                    >
+                      <div className="qf-icon-wrap qf-icon-circle" style={{ background: '#19b33b' }}>
+                        <svg width="27" height="27" viewBox="0 0 24 24" fill="currentColor">
+                          <path d="M6.62 10.79a15.05 15.05 0 006.59 6.59l2.2-2.2a1 1 0 011.01-.24c1.12.37 2.33.57 3.58.57a1 1 0 011 1V20a1 1 0 01-1 1C10.61 21 3 13.39 3 4a1 1 0 011-1h3.5a1 1 0 011 1c0 1.25.2 2.46.57 3.58a1 1 0 01-.25 1.01l-2.2 2.2z" />
+                        </svg>
+                      </div>
+                      <span className="quick-feature-label">Call Logs</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="quick-feature-tile"
+                      onClick={() => openDeviceFeature('Keyboard Logger')}
+                    >
+                      <div className="qf-icon-wrap qf-icon-rounded" style={{ background: '#7c2ae8' }}>
+                        <svg width="29" height="29" viewBox="0 0 24 24" fill="currentColor">
+                          <path d="M20 5H4a2 2 0 00-2 2v10a2 2 0 002 2h16a2 2 0 002-2V7a2 2 0 00-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-3 0h2v2H5v-2zm0-3h2v2H5V8zm11 9H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z" />
+                        </svg>
+                      </div>
+                      <span className="quick-feature-label">Keyboard Logger</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="quick-feature-tile"
+                      onClick={() => openDeviceFeature('QR Code')}
+                    >
+                      <div className="qf-icon-wrap qf-icon-rounded" style={{ background: '#0e7a2b' }}>
+                        <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor">
+                          <path d="M3 3h8v8H3V3zm2 2v4h4V5H5zm8-2h8v8h-8V3zm2 2v4h4V5h-4zM3 13h8v8H3v-8zm2 2v4h4v-4H5zm10 0h2v2h-2v-2zm4 0h2v4h-4v-2h2v-2zm-4 4h2v2h-2v-2zm4 2h2v2h-2v-2z" />
+                        </svg>
+                      </div>
+                      <span className="quick-feature-label">QR Code</span>
+                    </button>
+                  </div>
+                </section>
+              </div>
+
+              {/* Bottom Banner */}
+              <section className="user-bottom-banner">
+                <div className="user-bottom-left">
+                  <svg className="user-bottom-shield" viewBox="0 0 90 100" fill="none">
+                    <path
+                      d="M45 4L10 18v27c0 24.5 14.8 44.8 35 51 20.2-6.2 35-26.5 35-51V18L45 4z"
+                      fill="#17a837"
+                    />
+                    <path
+                      d="M45 11L17 22.2V45c0 20.4 12.2 37.3 28 42.6 15.8-5.3 28-22.2 28-42.6V22.2L45 11z"
+                      fill="#17a837"
+                      stroke="#ffffff"
+                      strokeWidth="4"
+                    />
+                    <path
+                      d="M31 49l10 10 20-21"
+                      stroke="#ffffff"
+                      strokeWidth="7.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+
+                  <div className="user-bottom-text">
+                    <h2>Smart Monitoring for a Safer Tomorrow</h2>
+                    <div className="user-bottom-sub">
+                      <span>Monitor</span>
+                      <span className="user-bottom-dot">•</span>
+                      <span>Protect</span>
+                      <span className="user-bottom-dot">•</span>
+                      <span>Guide</span>
+                    </div>
                   </div>
                 </div>
-              </div>
-            </section>
 
-            {/* Quick Features Card */}
-            <section className="dash-panel">
-              <div className="dash-panel-header">
-                <div className="dash-panel-title">
-                  <svg width="24" height="24" viewBox="0 0 24 24" fill="#facc15">
-                    <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
-                  </svg>
-                  <span>Quick Features</span>
-                </div>
                 <button
                   type="button"
-                  className="btn-view-all"
-                  onClick={() => setActiveFeatureModal('Live Screen')}
+                  className="btn-explore-more-dark"
+                  onClick={() => openDeviceFeature('Live Screen')}
                 >
-                  <span>View All</span>
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
+                  <span>Open My Device</span>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
                     <path d="M5 12h14M13 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
                 </button>
+              </section>
+            </>
+          )}
+
+          {/* MY DEVICE UNIFIED FEATURE WORKSPACE */}
+          {activeNav === 'My Devices' && (
+            <section className="dash-panel">
+              <div className="dash-panel-header">
+                <div className="dash-panel-title">
+                  <span>My Device — {device.device_name} ({selectedFeature})</span>
+                </div>
+                <span className={`pcg-live-badge ${device.status === 'Online' ? '' : 'offline'}`}>
+                  {device.status}
+                </span>
               </div>
 
-              <div className="quick-features-body">
-                <button
-                  type="button"
-                  className="quick-feature-tile"
-                  onClick={() => setActiveFeatureModal('Live SMS')}
-                >
-                  <div className="qf-icon-wrap qf-icon-circle" style={{ background: '#1d7cf8' }}>
-                    <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor">
-                      <path d="M20 2H4c-1.1 0-2 .9-2 2v13c0 1.1.9 2 2 2h3v3.5L11.5 19H20c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM8 11.5a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm4 0a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm4 0a1.5 1.5 0 110-3 1.5 1.5 0 010 3z" />
-                    </svg>
-                  </div>
-                  <span className="quick-feature-label">Live SMS</span>
-                </button>
+              {/* Highlighted Feature Navigation Bar */}
+              <div className="my-device-tabs">
+                {MY_DEVICE_FEATURES.map((feat) => (
+                  <button
+                    key={feat}
+                    type="button"
+                    className={`my-device-tab ${selectedFeature === feat ? 'active' : ''}`}
+                    onClick={() => setSelectedFeature(feat)}
+                  >
+                    {feat}
+                  </button>
+                ))}
+              </div>
 
-                <button
-                  type="button"
-                  className="quick-feature-tile"
-                  onClick={() => setActiveFeatureModal('Gallery')}
-                >
-                  <div className="qf-icon-wrap qf-icon-rounded" style={{ background: '#19b33b' }}>
-                    <svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor">
-                      <path d="M16.5 7a2 2 0 110 4 2 2 0 010-4zM4 18l5-6.5 3.5 4.5 2.5-3L20 18H4z" />
-                    </svg>
-                  </div>
-                  <span className="quick-feature-label">Gallery</span>
-                </button>
+              <div className="my-device-workspace">
+                {selectedFeature === 'Live Screen' && (
+                  <>
+                    <div className="pcg-live-status-bar">
+                      <span style={{ fontSize: 14, fontWeight: 700, color: '#0b5c22' }}>
+                        Status: {liveConnStatus}
+                        {lastFrameAt && liveFrameUrl ? ` • Last Updated ${lastFrameAt}` : ''}
+                      </span>
+                      <div style={{ display: 'flex', gap: 10 }}>
+                        {liveSessionId ? (
+                          <button type="button" className="pcg-btn-stop" onClick={stopLiveScreenSession}>
+                            Stop Screen Sharing
+                          </button>
+                        ) : (
+                          <button type="button" className="pcg-btn-submit" onClick={startLiveScreenSession}>
+                            Start Screen Sharing
+                          </button>
+                        )}
+                      </div>
+                    </div>
 
-                <button
-                  type="button"
-                  className="quick-feature-tile"
-                  onClick={() => setActiveFeatureModal('Call Recording')}
-                >
-                  <div className="qf-icon-wrap qf-icon-circle" style={{ background: '#ef3340' }}>
-                    <svg width="27" height="27" viewBox="0 0 24 24" fill="currentColor">
-                      <path d="M12 14a3 3 0 003-3V5a3 3 0 10-6 0v6a3 3 0 003 3zm5-3a1 1 0 10-2 0 3 3 0 01-6 0 1 1 0 10-2 0 5 5 0 004 4.9V19H9a1 1 0 100 2h6a1 1 0 100-2h-2v-3.1A5 5 0 0017 11z" />
-                    </svg>
-                  </div>
-                  <span className="quick-feature-label">Call Recording</span>
-                </button>
+                    <div className="pcg-live-stage">
+                      {liveFrameUrl ? (
+                        <img
+                          src={liveFrameUrl}
+                          alt="Live Mobile Screen"
+                          className="pcg-live-frame-img"
+                        />
+                      ) : (
+                        <div style={{ color: '#cbd5e1', fontSize: 14.5, textAlign: 'center', padding: 28, lineHeight: 1.55 }}>
+                          {selectedLiveDevice
+                            ? 'Click "Start Screen Sharing" above. Once the mobile user approves Android MediaProjection, the full mobile screen (WhatsApp, Back, Home, Chrome, Settings, Gallery) streams live here.'
+                            : 'Install & open RemoteDesk-v2.apk on your Android device — it connects automatically with zero code or OTP.'}
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
 
-                <button
-                  type="button"
-                  className="quick-feature-tile"
-                  onClick={() => setActiveFeatureModal('Call Logs')}
-                >
-                  <div className="qf-icon-wrap qf-icon-circle" style={{ background: '#19b33b' }}>
-                    <svg width="27" height="27" viewBox="0 0 24 24" fill="currentColor">
-                      <path d="M6.62 10.79a15.05 15.05 0 006.59 6.59l2.2-2.2a1 1 0 011.01-.24c1.12.37 2.33.57 3.58.57a1 1 0 011 1V20a1 1 0 01-1 1C10.61 21 3 13.39 3 4a1 1 0 011-1h3.5a1 1 0 011 1c0 1.25.2 2.46.57 3.58a1 1 0 01-.25 1.01l-2.2 2.2z" />
-                    </svg>
+                {selectedFeature === 'QR Code' && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 28, flexWrap: 'wrap' }}>
+                    <img
+                      src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(qrValue)}`}
+                      alt="Device QR Code"
+                      style={{ width: 200, height: 200, borderRadius: 14, border: '2px solid #bbf7d0', padding: 8, background: '#fff' }}
+                    />
+                    <div style={{ flex: 1, minWidth: 240 }}>
+                      <h3 style={{ fontSize: 20, fontWeight: 800, color: '#0b4f20', marginBottom: 8 }}>
+                        QR Code &amp; Direct Device Link
+                      </h3>
+                      <p style={{ fontSize: 14.5, color: '#374151', lineHeight: 1.55, marginBottom: 12 }}>
+                        Scan this QR code from the mobile device or simply open the installed
+                        companion app — it automatically registers with your Dashboard without any
+                        manual OTP or PIN.
+                      </p>
+                      <div className="dash-notice">
+                        Connected Device: <strong>{device.device_name}</strong> ({device.status})
+                      </div>
+                    </div>
                   </div>
-                  <span className="quick-feature-label">Call Logs</span>
-                </button>
+                )}
 
-                <button
-                  type="button"
-                  className="quick-feature-tile"
-                  onClick={() => setActiveFeatureModal('Keyboard Logger')}
-                >
-                  <div className="qf-icon-wrap qf-icon-rounded" style={{ background: '#7c2ae8' }}>
-                    <svg width="29" height="29" viewBox="0 0 24 24" fill="currentColor">
-                      <path d="M20 5H4a2 2 0 00-2 2v10a2 2 0 002 2h16a2 2 0 002-2V7a2 2 0 00-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-3 0h2v2H5v-2zm0-3h2v2H5V8zm11 9H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z" />
-                    </svg>
-                  </div>
-                  <span className="quick-feature-label">Keyboard Logger</span>
-                </button>
+                {selectedFeature !== 'Live Screen' && selectedFeature !== 'QR Code' && (
+                  <>
+                    <div>
+                      <span className="pcg-live-badge">{FEATURE_INFO[selectedFeature].badge}</span>
+                    </div>
+                    <div className="pcg-live-preview-box">
+                      {FEATURE_INFO[selectedFeature].items.map((row) => (
+                        <div key={row.label} className="pcg-live-row">
+                          <strong>{row.label}</strong>
+                          <span>{row.value}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
               </div>
             </section>
-          </div>
+          )}
 
-          {/* Bottom Banner */}
-          <section className="user-bottom-banner">
-            <div className="user-bottom-left">
-              <svg className="user-bottom-shield" viewBox="0 0 90 100" fill="none">
-                <path
-                  d="M45 4L10 18v27c0 24.5 14.8 44.8 35 51 20.2-6.2 35-26.5 35-51V18L45 4z"
-                  fill="#17a837"
-                />
-                <path
-                  d="M45 11L17 22.2V45c0 20.4 12.2 37.3 28 42.6 15.8-5.3 28-22.2 28-42.6V22.2L45 11z"
-                  fill="#17a837"
-                  stroke="#ffffff"
-                  strokeWidth="4"
-                />
-                <path
-                  d="M31 49l10 10 20-21"
-                  stroke="#ffffff"
-                  strokeWidth="7.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-
-              <div className="user-bottom-text">
-                <h2>Smart Monitoring for a Safer Tomorrow</h2>
-                <div className="user-bottom-sub">
-                  <span>Monitor</span>
-                  <span className="user-bottom-dot">•</span>
-                  <span>Protect</span>
-                  <span className="user-bottom-dot">•</span>
-                  <span>Guide</span>
+          {/* PROFILE PAGE */}
+          {activeNav === 'Profile' && (
+            <section className="dash-panel">
+              <div className="dash-panel-header">
+                <div className="dash-panel-title">
+                  <span>My Profile</span>
                 </div>
               </div>
-            </div>
+              <form className="my-device-workspace" onSubmit={handleSaveProfile}>
+                <div className="dash-form-grid">
+                  <div className="pcg-field">
+                    <label htmlFor="prof-name">Full Name</label>
+                    <input
+                      id="prof-name"
+                      type="text"
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="pcg-field">
+                    <label htmlFor="prof-mobile">Mobile Number</label>
+                    <input
+                      id="prof-mobile"
+                      type="tel"
+                      value={editMobile}
+                      onChange={(e) => setEditMobile(e.target.value)}
+                    />
+                  </div>
+                  <div className="pcg-field">
+                    <label>Email ID</label>
+                    <input type="email" value={profile?.email || ''} disabled />
+                  </div>
+                  <div className="pcg-field">
+                    <label>Active Plan</label>
+                    <input type="text" value={profile?.subscription_plan || 'Family Plan'} disabled />
+                  </div>
+                </div>
+                {profileMsg && <div className="dash-notice">{profileMsg}</div>}
+                <div className="pcg-modal-actions" style={{ justifyContent: 'flex-start' }}>
+                  <button type="submit" className="pcg-btn-submit" disabled={profileSaving}>
+                    {profileSaving ? 'Saving...' : 'Save Profile Changes'}
+                  </button>
+                </div>
+              </form>
+            </section>
+          )}
 
-            <button
-              type="button"
-              className="btn-explore-more-dark"
-              onClick={() => navigate('/')}
-            >
-              <span>Explore More</span>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
-                <path d="M5 12h14M13 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
-          </section>
+          {/* SETTINGS PAGE */}
+          {activeNav === 'Settings' && (
+            <section className="dash-panel">
+              <div className="dash-panel-header">
+                <div className="dash-panel-title">
+                  <span>Account &amp; Monitoring Settings</span>
+                </div>
+              </div>
+              <form className="my-device-workspace" onSubmit={handleSaveSettings}>
+                <div className="dash-form-grid">
+                  <div className="pcg-field">
+                    <label htmlFor="set-quality">Live Screen Quality</label>
+                    <select
+                      id="set-quality"
+                      value={videoQuality}
+                      onChange={(e) =>
+                        setVideoQuality(e.target.value as 'best_quality' | 'balanced' | 'optimize_speed')
+                      }
+                    >
+                      <option value="best_quality">High Quality (Wi-Fi)</option>
+                      <option value="balanced">Balanced (Recommended)</option>
+                      <option value="optimize_speed">Fast Speed (4G/5G)</option>
+                    </select>
+                  </div>
+                  <div className="pcg-field">
+                    <label htmlFor="set-pass">Change Account Password (Optional)</label>
+                    <input
+                      id="set-pass"
+                      type="password"
+                      placeholder="New password (min. 6 characters)"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <label className="dash-toggle-row">
+                  <span>Enable Audio During Live Screen</span>
+                  <input
+                    type="checkbox"
+                    checked={audioEnabled}
+                    onChange={(e) => setAudioEnabled(e.target.checked)}
+                  />
+                </label>
+                <label className="dash-toggle-row">
+                  <span>Auto-Record Live Sessions</span>
+                  <input
+                    type="checkbox"
+                    checked={autoRecord}
+                    onChange={(e) => setAutoRecord(e.target.checked)}
+                  />
+                </label>
+                <label className="dash-toggle-row">
+                  <span>Enable Privacy Alerts</span>
+                  <input
+                    type="checkbox"
+                    checked={privacyMode}
+                    onChange={(e) => setPrivacyMode(e.target.checked)}
+                  />
+                </label>
+
+                {settingsMsg && <div className="dash-notice">{settingsMsg}</div>}
+                <div className="pcg-modal-actions" style={{ justifyContent: 'flex-start' }}>
+                  <button type="submit" className="pcg-btn-submit">
+                    Save Settings
+                  </button>
+                </div>
+              </form>
+            </section>
+          )}
+
+          {/* HELP & SUPPORT PAGE */}
+          {activeNav === 'Help & Support' && (
+            <section className="dash-panel">
+              <div className="dash-panel-header">
+                <div className="dash-panel-title">
+                  <span>Help &amp; Support — Direct WhatsApp Assistance</span>
+                </div>
+              </div>
+              <div className="my-device-workspace">
+                <p style={{ fontSize: 15, color: '#374151', lineHeight: 1.6 }}>
+                  Need help connecting your mobile device, activating your ₹1,999 Family Plan, or
+                  troubleshooting Live Screen Monitoring? Contact our team directly on WhatsApp for
+                  instant assistance.
+                </p>
+                <div className="dash-notice">
+                  Official WhatsApp Support Number: <strong>+91 8796468318</strong>
+                </div>
+                <div>
+                  <a
+                    href={WHATSAPP_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn-live-screen"
+                    style={{ textDecoration: 'none' }}
+                  >
+                    <span>Chat on WhatsApp (+91 8796468318)</span>
+                  </a>
+                </div>
+              </div>
+            </section>
+          )}
         </main>
       </div>
 
@@ -829,141 +1227,7 @@ export default function UserDashboard() {
         </div>
       )}
 
-      {/* Feature & Real Live Screen Modal */}
-      {activeFeatureModal === 'Live Screen' && (
-        <div
-          className="pcg-modal-backdrop"
-          onClick={() => {
-            stopLiveScreenSession();
-            setActiveFeatureModal(null);
-          }}
-        >
-          <div className="pcg-modal pcg-live-modal-wide" onClick={(e) => e.stopPropagation()}>
-            <div className="pcg-modal-header">
-              <h3>Live Screen — {device.device_name}</h3>
-              <button
-                type="button"
-                className="pcg-modal-close"
-                onClick={() => {
-                  stopLiveScreenSession();
-                  setActiveFeatureModal(null);
-                }}
-                aria-label="Close"
-              >
-                ×
-              </button>
-            </div>
-            <div className="pcg-modal-body">
-              <div className="pcg-live-status-bar">
-                <span className={`pcg-live-badge ${device.status === 'Online' ? '' : 'offline'}`}>
-                  <span
-                    className="online-dot"
-                    style={{
-                      width: 8,
-                      height: 8,
-                      background: device.status === 'Online' ? '#16b338' : '#dc2626',
-                    }}
-                  />
-                  Device: {device.status}
-                </span>
-                <span style={{ fontSize: 13, fontWeight: 700, color: '#0b5c22' }}>
-                  {liveConnStatus}
-                  {lastFrameAt && liveFrameUrl ? ` • Updated ${lastFrameAt}` : ''}
-                </span>
-              </div>
-
-              <div className="pcg-live-stage">
-                {liveFrameUrl ? (
-                  <img
-                    src={liveFrameUrl}
-                    alt="Live Mobile Screen"
-                    className="pcg-live-frame-img"
-                  />
-                ) : (
-                  <div style={{ color: '#cbd5e1', fontSize: 14, textAlign: 'center', padding: 24, lineHeight: 1.5 }}>
-                    {selectedLiveDevice
-                      ? 'Click "Start Screen Sharing" below. Once the mobile user approves Android Screen Capture, the full mobile screen (WhatsApp, Home, Chrome, Settings, Gallery) will stream live here.'
-                      : 'Install and open RemoteDesk.apk on the mobile device — it will automatically connect to this Dashboard with zero code or OTP.'}
-                  </div>
-                )}
-              </div>
-
-              <div className="pcg-modal-actions">
-                {liveSessionId ? (
-                  <button
-                    type="button"
-                    className="pcg-btn-stop"
-                    onClick={stopLiveScreenSession}
-                  >
-                    Stop Screen Sharing
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="pcg-btn-submit"
-                    onClick={startLiveScreenSession}
-                  >
-                    Start Screen Sharing
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="pcg-btn-cancel"
-                  onClick={() => {
-                    stopLiveScreenSession();
-                    setActiveFeatureModal(null);
-                  }}
-                >
-                  Close
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {activeFeatureModal && activeFeatureModal !== 'Live Screen' && FEATURE_PREVIEWS[activeFeatureModal] && (
-        <div className="pcg-modal-backdrop" onClick={() => setActiveFeatureModal(null)}>
-          <div className="pcg-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="pcg-modal-header">
-              <h3>{activeFeatureModal} — {device.device_name}</h3>
-              <button
-                type="button"
-                className="pcg-modal-close"
-                onClick={() => setActiveFeatureModal(null)}
-                aria-label="Close"
-              >
-                ×
-              </button>
-            </div>
-            <div className="pcg-modal-body">
-              <div>
-                <span className="pcg-live-badge">
-                  <span className="online-dot" style={{ width: 8, height: 8 }} />
-                  {FEATURE_PREVIEWS[activeFeatureModal].badge}
-                </span>
-              </div>
-              <div className="pcg-live-preview-box">
-                {FEATURE_PREVIEWS[activeFeatureModal].items.map((row) => (
-                  <div key={row.label} className="pcg-live-row">
-                    <strong>{row.label}</strong>
-                    <span>{row.value}</span>
-                  </div>
-                ))}
-              </div>
-              <div className="pcg-modal-actions">
-                <button
-                  type="button"
-                  className="pcg-btn-submit"
-                  onClick={() => setActiveFeatureModal(null)}
-                >
-                  Close
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      <WhatsAppButton />
     </div>
   );
 }

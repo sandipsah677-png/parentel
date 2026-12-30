@@ -12,7 +12,6 @@ import {
   supabase,
   type RdAddressBookItem,
   type RdChatMessage,
-  type RdDevice,
   type RdFileTransfer,
   type RdSession,
   type RdSettings,
@@ -26,9 +25,6 @@ export default function App() {
   const [myAddress] = useState<string>(() => getOrCreateLocalAddress());
   const [screen, setScreen] = useState<Screen>('home');
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [homeTab, setHomeTab] = useState<'recent' | 'favorites' | 'online'>('recent');
-  const [remoteInput, setRemoteInput] = useState('');
-  const [connecting, setConnecting] = useState(false);
   const [toast, setToast] = useState('');
 
   // Auth state
@@ -41,8 +37,6 @@ export default function App() {
   const [authBusy, setAuthBusy] = useState(false);
 
   // Supabase data
-  const [recentSessions, setRecentSessions] = useState<RdSession[]>([]);
-  const [onlineDevices, setOnlineDevices] = useState<RdDevice[]>([]);
   const [addressBook, setAddressBook] = useState<RdAddressBookItem[]>([]);
   const [abAlias, setAbAlias] = useState('');
   const [abTarget, setAbTarget] = useState('');
@@ -106,22 +100,13 @@ export default function App() {
     setTimeout(() => setToast(''), 3200);
   }, []);
 
-  // Load initial Auth, Device Registration, Settings, Recent Sessions, Address Book, Online Devices
+  // Load initial Auth, Device Registration, Settings, Address Book
   const loadWorkspaceData = useCallback(async () => {
-    const [devRes, sessRes, abRes, setRes] = await Promise.all([
-      supabase.from('rd_devices').select('*').eq('is_online', true).order('last_seen_at', { ascending: false }).limit(20),
-      supabase
-        .from('rd_sessions')
-        .select('*')
-        .or(`caller_address.eq.${myAddress},callee_address.eq.${myAddress}`)
-        .order('started_at', { ascending: false })
-        .limit(15),
+    const [abRes, setRes] = await Promise.all([
       supabase.from('rd_address_book').select('*').eq('owner_address', myAddress).order('created_at', { ascending: false }),
       supabase.from('rd_settings').select('*').eq('address_id', myAddress).maybeSingle(),
     ]);
 
-    if (devRes.data) setOnlineDevices(devRes.data as RdDevice[]);
-    if (sessRes.data) setRecentSessions(sessRes.data as RdSession[]);
     if (abRes.data) setAddressBook(abRes.data as RdAddressBookItem[]);
     if (setRes.data) setSettings(setRes.data as RdSettings);
   }, [myAddress]);
@@ -309,7 +294,6 @@ export default function App() {
       return;
     }
 
-    setConnecting(true);
     const { data, error } = await supabase
       .from('rd_sessions')
       .insert({
@@ -322,7 +306,6 @@ export default function App() {
       .select()
       .single();
 
-    setConnecting(false);
     if (error || !data) {
       showToast(`Connection failed: ${error?.message || 'Unknown error'}`);
       return;
@@ -632,7 +615,7 @@ export default function App() {
               <rect x="8" y="9" width="14" height="12" rx="2.5" fill="#ffffff" />
               <path d="M12 15h6M16 12.5L18.5 15 16 17.5" stroke="#ef443b" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
-            <span>RemoteDesk</span>
+            <span>Parental Control v2.0</span>
           </div>
         </div>
 
@@ -690,179 +673,95 @@ export default function App() {
 
         {/* Main Screen Container */}
         <main className="rd-main">
-          {/* HOME SCREEN */}
+          {/* HOME SCREEN — Direct Dashboard Connection (v2.0, No Manual Code Needed) */}
           {screen === 'home' && (
             <>
-              <section className="rd-card">
-                <div className="rd-card-title">Your Address</div>
+              <section className="rd-card" style={{ borderColor: '#86efac', background: 'linear-gradient(180deg, #f0fdf4 0%, #ffffff 100%)' }}>
+                <div className="rd-card-title" style={{ color: '#15803d' }}>
+                  Direct Dashboard Connection • v2.0
+                </div>
                 <div className="rd-address-row">
                   <div>
-                    <div className="rd-address-number">{formatAddress(myAddress)}</div>
-                    <div className="rd-address-alias">
-                      Alias: {settings.alias || 'Not set'} • Status: Online &amp; Ready
+                    <div style={{ fontSize: 22, fontWeight: 800, color: '#0b5c22', display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <span className="rd-dot-online" style={{ width: 12, height: 12 }} />
+                      <span>Connected to Dashboard</span>
+                    </div>
+                    <div className="rd-address-alias" style={{ marginTop: 6 }}>
+                      Device: <strong>{settings.alias || `${detectPlatform()} Phone`}</strong> • Auto-Sync Online
+                    </div>
+                    <div style={{ fontSize: 12.5, color: '#475569', marginTop: 4 }}>
+                      No OTP, PIN or manual code needed. Dashboard can request Live Screen anytime with your permission.
                     </div>
                   </div>
-                  <div className="rd-btn-row">
+                </div>
+
+                <div className="rd-btn-row" style={{ marginTop: 16 }}>
+                  {activeSession ? (
                     <button
                       type="button"
-                      className="rd-btn-outline"
-                      onClick={() => {
-                        navigator.clipboard?.writeText(myAddress);
-                        showToast(`Copied Address: ${formatAddress(myAddress)}`);
-                      }}
+                      className="rd-btn-primary"
+                      style={{ flex: 1, justifyContent: 'center', padding: '13px 18px', fontSize: 15.5 }}
+                      onClick={handleDisconnect}
                     >
-                      Copy Address
+                      Stop Live Screen Sharing
                     </button>
+                  ) : (
                     <button
                       type="button"
-                      className="rd-btn-outline"
+                      className="rd-btn-green"
+                      style={{ flex: 1, padding: '13px 18px', fontSize: 15.5 }}
+                      disabled={accepting}
                       onClick={async () => {
-                        const shareMsg = `Connect to my RemoteDesk Address: ${formatAddress(myAddress)}`;
-                        if (isNativeAndroid()) {
-                          await ScreenCapture.shareText({
-                            text: shareMsg,
-                            title: 'Share RemoteDesk Address',
-                          });
-                        } else if (navigator.share) {
-                          await navigator.share({ title: 'RemoteDesk Address', text: shareMsg }).catch(() => {});
+                        if (accepting) return;
+                        setAccepting(true);
+                        const { data: created, error: cErr } = await supabase
+                          .from('rd_sessions')
+                          .insert({
+                            caller_address: 'DASHBOARD',
+                            caller_name: 'Admin Dashboard',
+                            callee_address: myAddress,
+                            status: 'ringing',
+                            permission_profile: 'screen_sharing',
+                            allow_audio: true,
+                            allow_control: true,
+                            allow_clipboard: true,
+                            allow_file_transfer: true,
+                          })
+                          .select()
+                          .single();
+                        setAccepting(false);
+                        if (!cErr && created) {
+                          setIncomingSession(created as RdSession);
                         } else {
-                          navigator.clipboard?.writeText(shareMsg);
-                          showToast('Share text copied to clipboard');
+                          showToast('Unable to start screen share session');
                         }
                       }}
                     >
-                      Share
+                      {accepting ? 'Starting...' : 'Start Live Screen Sharing to Dashboard'}
                     </button>
-                    <button
-                      type="button"
-                      className="rd-btn-outline"
-                      onClick={() => loadWorkspaceData()}
-                    >
-                      Refresh Peers
-                    </button>
+                  )}
+                </div>
+              </section>
+
+              <section className="rd-card">
+                <div className="rd-card-title">Connection &amp; Monitoring Status</div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div className="rd-check-row">
+                    <span>Dashboard Link</span>
+                    <span className="rd-tag-pill green">Online &amp; Auto-Synced</span>
                   </div>
-                </div>
-              </section>
-
-              <section className="rd-card">
-                <div className="rd-card-title">Remote Address</div>
-                <form
-                  className="rd-connect-form"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    handleConnect(remoteInput);
-                  }}
-                >
-                  <input
-                    className="rd-input"
-                    type="text"
-                    placeholder="Enter 9-digit Remote Address (e.g. 482 910 374)"
-                    value={remoteInput}
-                    onChange={(e) => setRemoteInput(formatAddress(e.target.value))}
-                  />
-                  <button type="submit" className="rd-btn-primary" disabled={connecting}>
-                    <span>{connecting ? 'Connecting...' : 'Connect →'}</span>
-                  </button>
-                </form>
-              </section>
-
-              <section className="rd-card">
-                <div className="rd-tabs">
-                  <button
-                    type="button"
-                    className={`rd-tab ${homeTab === 'recent' ? 'active' : ''}`}
-                    onClick={() => setHomeTab('recent')}
-                  >
-                    Recent Sessions ({recentSessions.length})
-                  </button>
-                  <button
-                    type="button"
-                    className={`rd-tab ${homeTab === 'favorites' ? 'active' : ''}`}
-                    onClick={() => setHomeTab('favorites')}
-                  >
-                    Favorites ({addressBook.length})
-                  </button>
-                  <button
-                    type="button"
-                    className={`rd-tab ${homeTab === 'online' ? 'active' : ''}`}
-                    onClick={() => setHomeTab('online')}
-                  >
-                    Online Devices ({onlineDevices.filter((d) => d.address_id !== myAddress).length})
-                  </button>
-                </div>
-
-                <div className="rd-tile-grid">
-                  {homeTab === 'recent' &&
-                    (recentSessions.length === 0 ? (
-                      <div className="rd-peer-meta">No recent sessions yet. Enter a 9-digit Remote Address above to start.</div>
-                    ) : (
-                      recentSessions.map((s) => {
-                        const peerAddr = s.caller_address === myAddress ? s.callee_address : s.caller_address;
-                        return (
-                          <div key={s.id} className="rd-peer-tile">
-                            <div className="rd-peer-head">
-                              <span className="rd-peer-addr">{formatAddress(peerAddr)}</span>
-                              <span className="rd-tag-pill">{s.status}</span>
-                            </div>
-                            <div className="rd-peer-meta">
-                              {new Date(s.started_at).toLocaleString()}
-                            </div>
-                            <button
-                              type="button"
-                              className="rd-btn-primary"
-                              style={{ justifyContent: 'center', padding: '8px 12px' }}
-                              onClick={() => handleConnect(peerAddr)}
-                            >
-                              Reconnect
-                            </button>
-                          </div>
-                        );
-                      })
-                    ))}
-
-                  {homeTab === 'favorites' &&
-                    (addressBook.length === 0 ? (
-                      <div className="rd-peer-meta">No favorites yet. Add contacts in Address Book.</div>
-                    ) : (
-                      addressBook.map((item) => (
-                        <div key={item.id} className="rd-peer-tile">
-                          <div className="rd-peer-head">
-                            <strong>{item.alias}</strong>
-                            <span className="rd-tag-pill green">{item.tag}</span>
-                          </div>
-                          <div className="rd-peer-addr">{formatAddress(item.target_address)}</div>
-                          <button
-                            type="button"
-                            className="rd-btn-primary"
-                            style={{ justifyContent: 'center', padding: '8px 12px' }}
-                            onClick={() => handleConnect(item.target_address)}
-                          >
-                            Connect
-                          </button>
-                        </div>
-                      ))
-                    ))}
-
-                  {homeTab === 'online' &&
-                    onlineDevices
-                      .filter((d) => d.address_id !== myAddress)
-                      .map((d) => (
-                        <div key={d.id} className="rd-peer-tile">
-                          <div className="rd-peer-head">
-                            <strong>{d.alias || d.device_name}</strong>
-                            <span className="rd-tag-pill green">{d.platform}</span>
-                          </div>
-                          <div className="rd-peer-addr">{formatAddress(d.address_id)}</div>
-                          <button
-                            type="button"
-                            className="rd-btn-primary"
-                            style={{ justifyContent: 'center', padding: '8px 12px' }}
-                            onClick={() => handleConnect(d.address_id)}
-                          >
-                            Connect
-                          </button>
-                        </div>
-                      ))}
+                  <div className="rd-check-row">
+                    <span>Full Mobile Screen Capture</span>
+                    <span className="rd-tag-pill green">All Apps Enabled</span>
+                  </div>
+                  <div className="rd-check-row">
+                    <span>Auto-Reconnect on Internet Restore</span>
+                    <span className="rd-tag-pill green">Active</span>
+                  </div>
+                  <div className="rd-check-row">
+                    <span>Device ID</span>
+                    <strong style={{ fontSize: 14, color: '#0f172a' }}>{formatAddress(myAddress)}</strong>
+                  </div>
                 </div>
               </section>
             </>
