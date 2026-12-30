@@ -1,131 +1,106 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PluginListenerHandle } from '@capacitor/core';
-import type { RealtimeChannel, User } from '@supabase/supabase-js';
 import { isNativeAndroid, ScreenCapture } from './lib/nativeScreen';
 import {
   SUPABASE_KEY,
   SUPABASE_URL,
   detectPlatform,
-  formatAddress,
   getOrCreateLocalAddress,
-  normalizeAddress,
   supabase,
-  type RdAddressBookItem,
-  type RdChatMessage,
-  type RdFileTransfer,
   type RdSession,
-  type RdSettings,
 } from './lib/supabase';
-import { RemoteDeskPeer, type RemotePointerEvent } from './lib/webrtc';
 import './App.css';
-
-type Screen = 'home' | 'session' | 'address_book' | 'account' | 'settings' | 'setup' | 'logs';
 
 export default function App() {
   const [myAddress] = useState<string>(() => getOrCreateLocalAddress());
-  const [screen, setScreen] = useState<Screen>('home');
-  const [drawerOpen, setDrawerOpen] = useState(false);
   const [toast, setToast] = useState('');
-
-  // Auth state
-  const [authUser, setAuthUser] = useState<User | null>(null);
-  const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
-  const [authEmail, setAuthEmail] = useState('');
-  const [authPass, setAuthPass] = useState('');
-  const [authName, setAuthName] = useState('');
-  const [authError, setAuthError] = useState('');
-  const [authBusy, setAuthBusy] = useState(false);
-
-  // Supabase data
-  const [addressBook, setAddressBook] = useState<RdAddressBookItem[]>([]);
-  const [abAlias, setAbAlias] = useState('');
-  const [abTarget, setAbTarget] = useState('');
-  const [abTag, setAbTag] = useState('Favorites');
-  const [abFilter, setAbFilter] = useState('');
-
-  // Settings
-  const [settings, setSettings] = useState<RdSettings>({
-    address_id: myAddress,
-    alias: `${detectPlatform().toLowerCase()}-${myAddress.slice(-4)}@desk`,
-    video_quality: 'balanced',
-    audio_enabled: true,
-    input_mode: 'touch',
-    auto_record: false,
-    privacy_mode: false,
-    lan_discovery: true,
-    unattended_access: false,
-  });
-
-  // Incoming & Active Session State
   const [incomingSession, setIncomingSession] = useState<RdSession | null>(null);
-  const [incPerms] = useState({
-    allow_audio: true,
-    allow_control: true,
-    allow_clipboard: true,
-    allow_file_transfer: true,
-  });
   const [activeSession, setActiveSession] = useState<RdSession | null>(null);
-  const [sessionRole, setSessionRole] = useState<'caller' | 'callee' | null>(null);
-  const [rtcState, setRtcState] = useState<string>('idle');
-  const [sessionDrawer, setSessionDrawer] = useState<'none' | 'chat' | 'files' | 'info' | 'keyboard'>('none');
-  const [chatMessages, setChatMessages] = useState<RdChatMessage[]>([]);
-  const [chatText, setChatText] = useState('');
-  const [fileTransfers, setFileTransfers] = useState<RdFileTransfer[]>([]);
-  const [receivedFiles, setReceivedFiles] = useState<{ name: string; size: number; blobUrl: string }[]>([]);
-  const [remotePointer, setRemotePointer] = useState<RemotePointerEvent | null>(null);
-  const [keyInputText, setKeyInputText] = useState('');
-  const [isRecording, setIsRecording] = useState(false);
-  const [audioMuted, setAudioMuted] = useState(false);
   const [accepting, setAccepting] = useState(false);
-  const [liveFrameUrl, setLiveFrameUrl] = useState<string | null>(null);
-  const [hasWebRtcVideo, setHasWebRtcVideo] = useState(false);
-  const [logs, setLogs] = useState<string[]>([]);
 
-  const peerRef = useRef<RemoteDeskPeer | null>(null);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const remoteStreamRef = useRef<MediaStream | null>(null);
-  const recorderRef = useRef<MediaRecorder | null>(null);
-  const recordedChunksRef = useRef<Blob[]>([]);
-  const frameChannelRef = useRef<RealtimeChannel | null>(null);
-  const nativeFrameSubRef = useRef<PluginListenerHandle | null>(null);
   const nativeStopSubRef = useRef<PluginListenerHandle | null>(null);
   const lastApprovedNotifRef = useRef<string>('');
   const startSharingRef = useRef<((sess: RdSession) => Promise<void>) | null>(null);
 
-  const pushLog = useCallback((msg: string) => {
-    const ts = new Date().toLocaleTimeString();
-    setLogs((prev) => [`[${ts}] ${msg}`, ...prev.slice(0, 149)]);
-  }, []);
-
   const showToast = useCallback((msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(''), 3200);
+    setTimeout(() => setToast(''), 3000);
   }, []);
 
-  // Load initial Auth, Device Registration, Settings, Address Book
-  const loadWorkspaceData = useCallback(async () => {
-    const [abRes, setRes] = await Promise.all([
-      supabase.from('rd_address_book').select('*').eq('owner_address', myAddress).order('created_at', { ascending: false }),
-      supabase.from('rd_settings').select('*').eq('address_id', myAddress).maybeSingle(),
-    ]);
+  const cleanupSessionLocal = useCallback(() => {
+    nativeStopSubRef.current?.remove();
+    nativeStopSubRef.current = null;
+    if (isNativeAndroid()) {
+      ScreenCapture.stopCapture().catch(() => {});
+    }
+    setActiveSession(null);
+    setAccepting(false);
+  }, []);
 
-    if (abRes.data) setAddressBook(abRes.data as RdAddressBookItem[]);
-    if (setRes.data) setSettings(setRes.data as RdSettings);
-  }, [myAddress]);
+  const handleDisconnect = useCallback(async () => {
+    if (activeSession) {
+      await supabase
+        .from('rd_sessions')
+        .update({ status: 'ended', ended_at: new Date().toISOString() })
+        .eq('id', activeSession.id);
+    }
+    cleanupSessionLocal();
+  }, [activeSession, cleanupSessionLocal]);
 
+  const startSharingSession = useCallback(
+    async (sess: RdSession) => {
+      setIncomingSession(null);
+      setAccepting(true);
+      const useNative = isNativeAndroid();
+
+      if (useNative) {
+        try {
+          await ScreenCapture.startCapture({
+            sessionId: sess.id,
+            supabaseUrl: SUPABASE_URL,
+            supabaseKey: SUPABASE_KEY,
+          });
+        } catch {
+          setAccepting(false);
+          showToast('Screen sharing permission is required.');
+          return;
+        }
+      }
+
+      setAccepting(false);
+      setIncomingSession(null);
+
+      await supabase
+        .from('rd_sessions')
+        .update({
+          status: 'accepted',
+          allow_audio: true,
+          allow_control: true,
+          allow_clipboard: true,
+          allow_file_transfer: true,
+        })
+        .eq('id', sess.id);
+
+      setActiveSession({ ...sess, status: 'accepted' });
+
+      if (useNative) {
+        nativeStopSubRef.current?.remove();
+        nativeStopSubRef.current = await ScreenCapture.addListener('captureStopped', () => {
+          handleDisconnect();
+        });
+      }
+    },
+    [handleDisconnect, showToast]
+  );
+
+  startSharingRef.current = startSharingSession;
+
+  // Auto-connect to Dashboard + Always-Online Monitor + Notification Tap Approve
   useEffect(() => {
-    supabase.auth.getUser().then(({ data }) => setAuthUser(data.user ?? null));
-    const { data: authSub } = supabase.auth.onAuthStateChange((_ev, s) => {
-      setAuthUser(s?.user ?? null);
-    });
-
-    // Register + 10s auto-heartbeat & auto-reconnect on network recovery
     const sendHeartbeat = async () => {
-      const { data: u } = await supabase.auth.getUser();
       await supabase.from('rd_devices').upsert(
         {
           address_id: myAddress,
-          user_id: u.user?.id ?? null,
           alias: `${detectPlatform().toLowerCase()}-${myAddress.slice(-4)}@desk`,
           device_name: `${detectPlatform()} Phone`,
           platform: detectPlatform(),
@@ -152,20 +127,14 @@ export default function App() {
       }
     };
 
-    const registerDevice = async () => {
-      await sendHeartbeat();
-      pushLog(`Auto-connected to Dashboard (${formatAddress(myAddress)})`);
-      await loadWorkspaceData();
-      await checkPendingIncoming();
-    };
-    registerDevice();
+    sendHeartbeat();
+    checkPendingIncoming();
 
     const heartbeatTimer = window.setInterval(sendHeartbeat, 10000);
     const pendingTimer = window.setInterval(checkPendingIncoming, 4000);
+
     const handleOnline = () => {
-      pushLog('Internet restored — auto-reconnecting to Dashboard...');
       sendHeartbeat();
-      loadWorkspaceData();
       checkPendingIncoming();
     };
     const handleVisibility = () => {
@@ -174,10 +143,10 @@ export default function App() {
         checkPendingIncoming();
       }
     };
+
     window.addEventListener('online', handleOnline);
     document.addEventListener('visibilitychange', handleVisibility);
 
-    // Listen for incoming Dashboard or Peer connection requests to myAddress
     const incomingChan = supabase
       .channel(`rd_incoming_${myAddress}`)
       .on(
@@ -191,14 +160,12 @@ export default function App() {
         (payload) => {
           const row = payload.new as RdSession;
           if (row.status === 'ringing') {
-            pushLog(`Incoming connection request from ${row.caller_name}`);
             setIncomingSession(row);
           }
         }
       )
       .subscribe();
 
-    // Start background Always-Online Connection & Notification monitor on Android
     let notifSub: PluginListenerHandle | null = null;
     const approveSessionFromNotification = async (sessionId: string) => {
       if (!sessionId || lastApprovedNotifRef.current === sessionId) return;
@@ -243,35 +210,15 @@ export default function App() {
       window.clearInterval(pendingTimer);
       window.removeEventListener('online', handleOnline);
       document.removeEventListener('visibilitychange', handleVisibility);
-      authSub.subscription.unsubscribe();
       supabase.removeChannel(incomingChan);
       notifSub?.remove();
     };
-  }, [myAddress, loadWorkspaceData, pushLog]);
+  }, [myAddress]);
 
-  // Listen to active session status updates & chat messages
+  // Listen for Dashboard Stop Sharing while session is active
   useEffect(() => {
     if (!activeSession) return;
     const sid = activeSession.id;
-
-    supabase
-      .from('rd_chat_messages')
-      .select('*')
-      .eq('session_id', sid)
-      .order('created_at', { ascending: true })
-      .then(({ data }) => {
-        if (data) setChatMessages(data as RdChatMessage[]);
-      });
-
-    supabase
-      .from('rd_file_transfers')
-      .select('*')
-      .eq('session_id', sid)
-      .order('created_at', { ascending: false })
-      .then(({ data }) => {
-        if (data) setFileTransfers(data as RdFileTransfer[]);
-      });
-
     const chan = supabase
       .channel(`rd_active_${sid}`)
       .on(
@@ -279,34 +226,10 @@ export default function App() {
         { event: 'UPDATE', schema: 'public', table: 'rd_sessions', filter: `id=eq.${sid}` },
         (payload) => {
           const updated = payload.new as RdSession;
-          setActiveSession(updated);
-          if (updated.status === 'rejected') {
-            pushLog('Remote peer declined the session request');
-            showToast('Connection request was declined');
+          if (updated.status === 'ended' || updated.status === 'rejected') {
+            showToast('Screen sharing stopped');
             cleanupSessionLocal();
-          } else if (updated.status === 'ended') {
-            pushLog('Session ended by remote peer');
-            showToast('Remote session disconnected');
-            cleanupSessionLocal();
-          } else if (updated.status === 'accepted') {
-            pushLog('Remote peer accepted connection — negotiating WebRTC media...');
           }
-        }
-      )
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'rd_chat_messages', filter: `session_id=eq.${sid}` },
-        (payload) => {
-          const msg = payload.new as RdChatMessage;
-          setChatMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
-        }
-      )
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'rd_file_transfers', filter: `session_id=eq.${sid}` },
-        (payload) => {
-          const ft = payload.new as RdFileTransfer;
-          setFileTransfers((prev) => [ft, ...prev]);
         }
       )
       .subscribe();
@@ -314,212 +237,33 @@ export default function App() {
     return () => {
       supabase.removeChannel(chan);
     };
-  }, [activeSession?.id, pushLog, showToast]);
+  }, [activeSession, cleanupSessionLocal, showToast]);
 
-  const cleanupSessionLocal = () => {
-    if (isNativeAndroid()) {
-      ScreenCapture.stopCapture().catch(() => {});
-    }
-    if (nativeFrameSubRef.current) {
-      nativeFrameSubRef.current.remove().catch(() => {});
-      nativeFrameSubRef.current = null;
-    }
-    if (nativeStopSubRef.current) {
-      nativeStopSubRef.current.remove().catch(() => {});
-      nativeStopSubRef.current = null;
-    }
-    if (frameChannelRef.current) {
-      supabase.removeChannel(frameChannelRef.current);
-      frameChannelRef.current = null;
-    }
-    if (recorderRef.current && recorderRef.current.state !== 'inactive') {
-      recorderRef.current.stop();
-    }
-    setIsRecording(false);
-    if (peerRef.current) {
-      peerRef.current.close();
-      peerRef.current = null;
-    }
-    remoteStreamRef.current = null;
-    if (videoRef.current) {
-      videoRef.current.srcObject = null;
-    }
-    setLiveFrameUrl(null);
-    setHasWebRtcVideo(false);
-    setActiveSession(null);
-    setSessionRole(null);
-    setRtcState('idle');
-    setSessionDrawer('none');
-    setScreen('home');
-    loadWorkspaceData();
-  };
-
-  const handleConnect = async (targetRaw: string) => {
-    const target = normalizeAddress(targetRaw);
-    if (target.length !== 9) {
-      showToast('Please enter a valid 9-digit Remote Address');
-      return;
-    }
-    if (target === myAddress) {
-      showToast('Cannot connect to your own Address. Open another tab/device to test!');
-      return;
-    }
-
-    const { data, error } = await supabase
+  const handleStartClick = async () => {
+    if (accepting) return;
+    setAccepting(true);
+    const { data: created, error: cErr } = await supabase
       .from('rd_sessions')
       .insert({
-        caller_address: myAddress,
-        caller_name: authUser?.email || settings.alias || 'RemoteDesk User',
-        callee_address: target,
+        caller_address: 'DASHBOARD',
+        caller_name: 'Admin Dashboard',
+        callee_address: myAddress,
         status: 'ringing',
-        permission_profile: 'default',
+        permission_profile: 'screen_sharing',
+        allow_audio: true,
+        allow_control: true,
+        allow_clipboard: true,
+        allow_file_transfer: true,
       })
       .select()
       .single();
 
-    if (error || !data) {
-      showToast(`Connection failed: ${error?.message || 'Unknown error'}`);
-      return;
+    if (!cErr && created) {
+      await startSharingSession(created as RdSession);
+    } else {
+      setAccepting(false);
+      showToast('Unable to connect. Please try again.');
     }
-
-    const sess = data as RdSession;
-    setActiveSession(sess);
-    setSessionRole('caller');
-    setScreen('session');
-    setRtcState('connecting');
-    pushLog(`Dialing remote address ${formatAddress(target)} (session ${sess.id.slice(0, 8)})`);
-
-    // Subscribe to Realtime live screen frame relay (works reliably across Android 5G/NATs)
-    const fChan = supabase
-      .channel(`rd_frames_${sess.id}`, { config: { broadcast: { self: false } } })
-      .on('broadcast', { event: 'frame' }, ({ payload }) => {
-        if (payload?.dataUrl) {
-          setLiveFrameUrl(String(payload.dataUrl));
-          setRtcState('live');
-        }
-      })
-      .subscribe();
-    frameChannelRef.current = fChan;
-
-    const peer = new RemoteDeskPeer(sess.id, myAddress, 'caller', {
-      onRemoteStream: (stream) => {
-        remoteStreamRef.current = stream;
-        setHasWebRtcVideo(true);
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-        }
-      },
-      onConnectionStateChange: (st) => setRtcState(st),
-      onRemoteControlEvent: () => {},
-      onFileReceived: (f) => {
-        setReceivedFiles((prev) => [{ name: f.name, size: f.size, blobUrl: f.blobUrl }, ...prev]);
-        showToast(`Received file: ${f.name}`);
-      },
-      onLog: pushLog,
-    });
-    peerRef.current = peer;
-    await peer.start(null);
-  };
-
-  const startSharingSession = async (sess: RdSession) => {
-    setIncomingSession(null);
-    setAccepting(true);
-
-    let displayStream: MediaStream | null = null;
-    const useNative = isNativeAndroid();
-
-    if (useNative) {
-      try {
-        pushLog('Requesting Android full-screen MediaProjection permission...');
-        await ScreenCapture.startCapture({
-          sessionId: sess.id,
-          supabaseUrl: SUPABASE_URL,
-          supabaseKey: SUPABASE_KEY,
-        });
-        pushLog('Android full-screen MediaProjection started cleanly!');
-      } catch (err) {
-        setAccepting(false);
-        showToast('Screen capture permission denied. Tap Start now to share screen.');
-        pushLog(`Android capture error: ${String(err)}`);
-        return;
-      }
-    } else if (typeof navigator.mediaDevices?.getDisplayMedia === 'function') {
-      try {
-        displayStream = await navigator.mediaDevices.getDisplayMedia({
-          video: true,
-          audio: incPerms.allow_audio,
-        });
-      } catch {
-        setAccepting(false);
-        showToast('Screen capture permission is required to accept session');
-        return;
-      }
-    }
-
-    setAccepting(false);
-    setIncomingSession(null);
-
-    await supabase
-      .from('rd_sessions')
-      .update({
-        status: 'accepted',
-        ...incPerms,
-      })
-      .eq('id', sess.id);
-
-    setActiveSession({ ...sess, status: 'accepted', ...incPerms });
-    setSessionRole('callee');
-    setScreen('session');
-    setRtcState(useNative ? 'live' : 'connecting');
-
-    if (useNative) {
-      // Native ScreenCaptureService broadcasts directly to Supabase Realtime in the background
-      // even when user switches to Home Screen, WhatsApp, Chrome, Settings, or Gallery!
-      nativeFrameSubRef.current = await ScreenCapture.addListener('screenFrame', (evt) => {
-        setLiveFrameUrl(evt.dataUrl);
-      });
-
-      nativeStopSubRef.current = await ScreenCapture.addListener('captureStopped', () => {
-        handleDisconnect();
-      });
-    } else if (displayStream) {
-      setHasWebRtcVideo(true);
-      displayStream.getVideoTracks()[0].onended = () => {
-        handleDisconnect();
-      };
-      if (videoRef.current) {
-        videoRef.current.srcObject = displayStream;
-      }
-    }
-
-    const peer = new RemoteDeskPeer(sess.id, myAddress, 'callee', {
-      onRemoteStream: () => {},
-      onConnectionStateChange: (st) => {
-        if (!useNative) setRtcState(st);
-      },
-      onRemoteControlEvent: (evt) => {
-        setRemotePointer(evt);
-        if (evt.text) {
-          pushLog(`Remote keyboard input received: "${evt.text}"`);
-          showToast(`Remote typed: ${evt.text}`);
-        }
-        setTimeout(() => setRemotePointer(null), 1500);
-      },
-      onFileReceived: (f) => {
-        setReceivedFiles((prev) => [{ name: f.name, size: f.size, blobUrl: f.blobUrl }, ...prev]);
-        showToast(`Received file: ${f.name}`);
-      },
-      onLog: pushLog,
-    });
-    peerRef.current = peer;
-    await peer.start(displayStream);
-  };
-
-  startSharingRef.current = startSharingSession;
-
-  const handleAcceptIncoming = async () => {
-    if (!incomingSession || accepting) return;
-    await startSharingSession(incomingSession);
   };
 
   const handleDismissIncoming = async () => {
@@ -528,755 +272,145 @@ export default function App() {
       .from('rd_sessions')
       .update({ status: 'rejected', ended_at: new Date().toISOString() })
       .eq('id', incomingSession.id);
-    pushLog(`Dismissed incoming request from ${formatAddress(incomingSession.caller_address)}`);
     setIncomingSession(null);
   };
 
-  const handleDisconnect = async () => {
-    if (activeSession) {
-      await supabase
-        .from('rd_sessions')
-        .update({ status: 'ended', ended_at: new Date().toISOString() })
-        .eq('id', activeSession.id);
-    }
-    cleanupSessionLocal();
-  };
-
-  const handleVideoClick = (e: React.MouseEvent<HTMLVideoElement>) => {
-    if (sessionRole !== 'caller' || !peerRef.current || !activeSession?.allow_control) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = (e.clientX - rect.left) / rect.width;
-    const y = (e.clientY - rect.top) / rect.height;
-    peerRef.current.sendControlEvent({ x, y, action: 'click' });
-    pushLog(`Sent remote click at (${Math.round(x * 100)}%, ${Math.round(y * 100)}%)`);
-  };
-
-  const handleSendChat = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!activeSession || !chatText.trim()) return;
-    const text = chatText.trim();
-    setChatText('');
-    await supabase.from('rd_chat_messages').insert({
-      session_id: activeSession.id,
-      sender_address: myAddress,
-      sender_name: authUser?.email || settings.alias || formatAddress(myAddress),
-      message: text,
-    });
-  };
-
-  const handleSendFile = async (file: File | null) => {
-    if (!file || !peerRef.current) return;
-    if (file.size > 2 * 1024 * 1024) {
-      showToast('Max P2P file size in browser mode is 2 MB');
-      return;
-    }
-    const ok = await peerRef.current.sendFile(file);
-    if (ok) {
-      showToast(`Sent ${file.name} via WebRTC DataChannel`);
-    } else {
-      showToast('Wait for WebRTC DataChannel to connect before sending files');
-    }
-  };
-
-  const handleToggleRecord = () => {
-    if (isRecording) {
-      recorderRef.current?.stop();
-      setIsRecording(false);
-      return;
-    }
-    const stream = remoteStreamRef.current || (videoRef.current?.srcObject as MediaStream | null);
-    if (!stream) {
-      showToast('No active video stream to record');
-      return;
-    }
-    recordedChunksRef.current = [];
-    const rec = new MediaRecorder(stream, { mimeType: 'video/webm' });
-    rec.ondataavailable = (ev) => {
-      if (ev.data.size > 0) recordedChunksRef.current.push(ev.data);
-    };
-    rec.onstop = () => {
-      const blob = new Blob(recordedChunksRef.current, { type: 'video/webm' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `remotedesk-session-${Date.now()}.webm`;
-      a.click();
-      showToast('Session recording saved (.webm)');
-    };
-    rec.start();
-    recorderRef.current = rec;
-    setIsRecording(true);
-    pushLog('Started WebM session recording');
-  };
-
-  const handleAddAddressBook = async (e: FormEvent) => {
-    e.preventDefault();
-    const target = normalizeAddress(abTarget);
-    if (target.length !== 9 || !abAlias.trim()) {
-      showToast('Enter a valid 9-digit Address and Alias');
-      return;
-    }
-    const { error } = await supabase.from('rd_address_book').insert({
-      owner_address: myAddress,
-      target_address: target,
-      alias: abAlias.trim(),
-      tag: abTag,
-    });
-    if (!error) {
-      setAbAlias('');
-      setAbTarget('');
-      showToast('Saved to Address Book');
-      loadWorkspaceData();
-    }
-  };
-
-  const handleDeleteAddressBook = async (id: string) => {
-    await supabase.from('rd_address_book').delete().eq('id', id);
-    loadWorkspaceData();
-  };
-
-  const handleSaveSettings = async (next: RdSettings) => {
-    setSettings(next);
-    await supabase.from('rd_settings').upsert({
-      ...next,
-      address_id: myAddress,
-      updated_at: new Date().toISOString(),
-    });
-    if (next.alias) {
-      await supabase.from('rd_devices').update({ alias: next.alias }).eq('address_id', myAddress);
-    }
-    showToast('Settings saved to database');
-  };
-
-  const handleAuthSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    setAuthError('');
-    setAuthBusy(true);
-    if (authMode === 'login') {
-      const { error } = await supabase.auth.signInWithPassword({
-        email: authEmail.trim().toLowerCase(),
-        password: authPass,
-      });
-      if (error) setAuthError(error.message);
-      else showToast('Logged in successfully');
-    } else {
-      const { error } = await supabase.auth.signUp({
-        email: authEmail.trim().toLowerCase(),
-        password: authPass,
-        options: { data: { full_name: authName.trim() || 'RemoteDesk User' } },
-      });
-      if (error) setAuthError(error.message);
-      else showToast('Account created and linked to this device');
-    }
-    setAuthBusy(false);
-  };
-
   return (
-    <div className="rd-shell">
-      {/* Top Bar */}
-      <header className="rd-topbar">
-        <div className="rd-topbar-left">
+    <div
+      style={{
+        minHeight: '100vh',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '24px',
+        background: 'linear-gradient(180deg, #f0fdf4 0%, #ffffff 60%, #ecfdf5 100%)',
+        fontFamily: 'Inter, system-ui, -apple-system, sans-serif',
+      }}
+    >
+      <div
+        style={{
+          width: '100%',
+          maxWidth: 360,
+          background: '#ffffff',
+          borderRadius: 24,
+          padding: '36px 24px',
+          boxShadow: '0 20px 50px rgba(11, 92, 34, 0.12)',
+          border: '1.5px solid #bbf7d0',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          textAlign: 'center',
+          gap: 20,
+        }}
+      >
+        <div
+          style={{
+            width: 76,
+            height: 76,
+            borderRadius: 22,
+            background: 'linear-gradient(135deg, #16a34a 0%, #0b5c22 100%)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            boxShadow: '0 10px 24px rgba(22, 163, 74, 0.28)',
+          }}
+        >
+          <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="2.2">
+            <path
+              d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3z"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path d="M9 12l2 2 4-4" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </div>
+
+        <div>
+          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: '#0f172a' }}>
+            Parental Control Guide
+          </h1>
+          <div
+            style={{
+              marginTop: 8,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 8,
+              padding: '5px 14px',
+              borderRadius: 999,
+              fontSize: 13,
+              fontWeight: 700,
+              background: activeSession ? '#fee2e2' : '#dcfce7',
+              color: activeSession ? '#b91c1c' : '#15803d',
+            }}
+          >
+            <span
+              style={{
+                width: 9,
+                height: 9,
+                borderRadius: '50%',
+                background: activeSession ? '#ef4444' : '#22c55e',
+              }}
+            />
+            <span>{activeSession ? 'Live Sharing Active' : 'Connected'}</span>
+          </div>
+        </div>
+
+        {activeSession ? (
+          <>
+            <div style={{ fontSize: 15, fontWeight: 700, color: '#0b5c22', lineHeight: 1.5 }}>
+              Thank You! Your screen is now safely connected to the Dashboard.
+            </div>
+            <button
+              type="button"
+              onClick={handleDisconnect}
+              style={{
+                width: '100%',
+                padding: '15px 24px',
+                borderRadius: 16,
+                border: 'none',
+                background: 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)',
+                color: '#ffffff',
+                fontSize: 17,
+                fontWeight: 800,
+                cursor: 'pointer',
+                boxShadow: '0 10px 24px rgba(220, 38, 38, 0.28)',
+              }}
+            >
+              Stop Sharing
+            </button>
+          </>
+        ) : (
           <button
             type="button"
-            className="rd-icon-btn"
-            onClick={() => setDrawerOpen((v) => !v)}
-            aria-label="Toggle Menu"
+            disabled={accepting}
+            onClick={handleStartClick}
+            style={{
+              width: '100%',
+              padding: '16px 24px',
+              borderRadius: 16,
+              border: 'none',
+              background: 'linear-gradient(135deg, #16a34a 0%, #0b5c22 100%)',
+              color: '#ffffff',
+              fontSize: 18,
+              fontWeight: 800,
+              cursor: accepting ? 'wait' : 'pointer',
+              opacity: accepting ? 0.8 : 1,
+              boxShadow: '0 10px 24px rgba(22, 163, 74, 0.32)',
+            }}
           >
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
-              <path d="M3 6h18M3 12h18M3 18h18" strokeLinecap="round" />
-            </svg>
+            {accepting ? 'Starting...' : 'Start'}
           </button>
-          <div className="rd-brand">
-            <svg width="26" height="26" viewBox="0 0 24 24" fill="none">
-              <rect x="2" y="3" width="14" height="12" rx="2.5" stroke="#ffffff" strokeWidth="2.2" />
-              <rect x="8" y="9" width="14" height="12" rx="2.5" fill="#ffffff" />
-              <path d="M12 15h6M16 12.5L18.5 15 16 17.5" stroke="#ef443b" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-            <span>Parental Control Guide</span>
-          </div>
-        </div>
-
-        <div className="rd-status-pill">
-          <span className="rd-dot-online" />
-          <span>{activeSession ? 'Screen Sharing Active' : 'Dashboard Connected'}</span>
-        </div>
-      </header>
-
-      <div className="rd-body">
-        {/* Navigation Drawer */}
-        <aside className={`rd-drawer ${drawerOpen ? '' : 'closed-mobile'}`}>
-          {[
-            { id: 'home', label: 'Home & Connect' },
-            { id: 'address_book', label: 'Address Book' },
-            { id: 'account', label: authUser ? 'My Account' : 'Login / Sign Up' },
-            { id: 'settings', label: 'Settings' },
-            { id: 'setup', label: 'Permissions & Setup' },
-            { id: 'logs', label: 'Diagnostic Logs' },
-          ].map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={`rd-nav-btn ${screen === item.id ? 'active' : ''}`}
-              onClick={() => {
-                setScreen(item.id as Screen);
-                setDrawerOpen(false);
-              }}
-            >
-              <span>{item.label}</span>
-            </button>
-          ))}
-
-          {activeSession && (
-            <button
-              type="button"
-              className={`rd-nav-btn ${screen === 'session' ? 'active' : ''}`}
-              onClick={() => {
-                setScreen('session');
-                setDrawerOpen(false);
-              }}
-            >
-              <span>Active Session (Live)</span>
-            </button>
-          )}
-
-          <div className="rd-drawer-footer">
-            <strong>Your Address</strong>
-            <div style={{ fontSize: 15, fontWeight: 800, color: '#ef443b', marginTop: 2 }}>
-              {formatAddress(myAddress)}
-            </div>
-            <div style={{ marginTop: 4 }}>WebRTC + Supabase Realtime v1.0</div>
-          </div>
-        </aside>
-
-        {/* Main Screen Container */}
-        <main className="rd-main">
-          {/* HOME SCREEN — Direct Dashboard Connection (v2.0, No Manual Code Needed) */}
-          {screen === 'home' && (
-            <>
-              <section className="rd-card" style={{ borderColor: '#86efac', background: 'linear-gradient(180deg, #f0fdf4 0%, #ffffff 100%)' }}>
-                <div className="rd-card-title" style={{ color: '#15803d' }}>
-                  Direct Dashboard Connection • v3.5
-                </div>
-                <div className="rd-address-row">
-                  <div>
-                    <div style={{ fontSize: 22, fontWeight: 800, color: '#0b5c22', display: 'flex', alignItems: 'center', gap: 10 }}>
-                      <span className="rd-dot-online" style={{ width: 12, height: 12 }} />
-                      <span>Connected to Dashboard</span>
-                    </div>
-                    <div className="rd-address-alias" style={{ marginTop: 6 }}>
-                      Device: <strong>{settings.alias || `${detectPlatform()} Phone`}</strong> • Auto-Sync Online
-                    </div>
-                    <div style={{ fontSize: 12.5, color: '#475569', marginTop: 4 }}>
-                      No OTP, PIN or manual code needed. Dashboard can request Live Screen anytime with your permission.
-                    </div>
-                  </div>
-                </div>
-
-                <div className="rd-btn-row" style={{ marginTop: 16 }}>
-                  {activeSession ? (
-                    <button
-                      type="button"
-                      className="rd-btn-primary"
-                      style={{ flex: 1, justifyContent: 'center', padding: '13px 18px', fontSize: 15.5 }}
-                      onClick={handleDisconnect}
-                    >
-                      Stop Live Screen Sharing
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="rd-btn-green"
-                      style={{ flex: 1, padding: '13px 18px', fontSize: 15.5 }}
-                      disabled={accepting}
-                      onClick={async () => {
-                        if (accepting) return;
-                        setAccepting(true);
-                        const { data: created, error: cErr } = await supabase
-                          .from('rd_sessions')
-                          .insert({
-                            caller_address: 'DASHBOARD',
-                            caller_name: 'Admin Dashboard',
-                            callee_address: myAddress,
-                            status: 'ringing',
-                            permission_profile: 'screen_sharing',
-                            allow_audio: true,
-                            allow_control: true,
-                            allow_clipboard: true,
-                            allow_file_transfer: true,
-                          })
-                          .select()
-                          .single();
-                        if (!cErr && created) {
-                          await startSharingSession(created as RdSession);
-                        } else {
-                          setAccepting(false);
-                          showToast('Unable to start screen share session');
-                        }
-                      }}
-                    >
-                      {accepting ? 'Starting...' : 'Start Live Screen Sharing to Dashboard'}
-                    </button>
-                  )}
-                </div>
-              </section>
-
-              <section className="rd-card">
-                <div className="rd-card-title">Connection &amp; Monitoring Status</div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  <div className="rd-check-row">
-                    <span>Dashboard Link</span>
-                    <span className="rd-tag-pill green">Online &amp; Auto-Synced</span>
-                  </div>
-                  <div className="rd-check-row">
-                    <span>Full Mobile Screen Capture</span>
-                    <span className="rd-tag-pill green">All Apps Enabled</span>
-                  </div>
-                  <div className="rd-check-row">
-                    <span>Auto-Reconnect on Internet Restore</span>
-                    <span className="rd-tag-pill green">Active</span>
-                  </div>
-                  <div className="rd-check-row">
-                    <span>Device ID</span>
-                    <strong style={{ fontSize: 14, color: '#0f172a' }}>{formatAddress(myAddress)}</strong>
-                  </div>
-                </div>
-              </section>
-            </>
-          )}
-
-          {/* ACTIVE REMOTE SESSION SCREEN */}
-          {screen === 'session' && activeSession && (
-            <section className="rd-session-wrap">
-              <div className="rd-session-bar">
-                <div>
-                  <strong>
-                    {sessionRole === 'caller'
-                      ? `Viewing ${formatAddress(activeSession.callee_address)}`
-                      : `Sharing Screen with ${formatAddress(activeSession.caller_address)}`}
-                  </strong>
-                  <div style={{ fontSize: 12, color: '#94a3b8' }}>
-                    Session: {activeSession.status.toUpperCase()} • WebRTC: {rtcState}
-                  </div>
-                </div>
-                <button type="button" className="rd-tool-btn danger" onClick={handleDisconnect}>
-                  Disconnect
-                </button>
-              </div>
-
-              <div className="rd-session-stage">
-                {liveFrameUrl && !hasWebRtcVideo ? (
-                  <img
-                    src={liveFrameUrl}
-                    alt="Live Remote Screen"
-                    className="rd-session-video"
-                    onClick={(e) => {
-                      if (sessionRole !== 'caller' || !peerRef.current || !activeSession?.allow_control) return;
-                      const rect = e.currentTarget.getBoundingClientRect();
-                      const x = (e.clientX - rect.left) / rect.width;
-                      const y = (e.clientY - rect.top) / rect.height;
-                      peerRef.current.sendControlEvent({ x, y, action: 'click' });
-                    }}
-                  />
-                ) : (
-                  <video
-                    ref={videoRef}
-                    className="rd-session-video"
-                    autoPlay
-                    playsInline
-                    muted={sessionRole === 'callee' || audioMuted}
-                    onClick={handleVideoClick}
-                  />
-                )}
-                {!liveFrameUrl && !hasWebRtcVideo && (
-                  <div style={{ position: 'absolute', color: '#cbd5e1', fontSize: 14, fontWeight: 600, textAlign: 'center', padding: 16 }}>
-                    {activeSession.status === 'ringing'
-                      ? 'Waiting for remote device to accept screen sharing...'
-                      : 'Connecting live screen stream...'}
-                  </div>
-                )}
-                {remotePointer && (
-                  <div
-                    className="rd-pointer-dot"
-                    style={{
-                      left: `${remotePointer.x * 100}%`,
-                      top: `${remotePointer.y * 100}%`,
-                    }}
-                  />
-                )}
-              </div>
-
-              <div className="rd-session-toolbar">
-                <button
-                  type="button"
-                  className={`rd-tool-btn ${sessionDrawer === 'chat' ? 'active' : ''}`}
-                  onClick={() => setSessionDrawer((d) => (d === 'chat' ? 'none' : 'chat'))}
-                >
-                  Chat ({chatMessages.length})
-                </button>
-                <button
-                  type="button"
-                  className={`rd-tool-btn ${sessionDrawer === 'files' ? 'active' : ''}`}
-                  onClick={() => setSessionDrawer((d) => (d === 'files' ? 'none' : 'files'))}
-                >
-                  File Transfer
-                </button>
-                <button
-                  type="button"
-                  className={`rd-tool-btn ${sessionDrawer === 'keyboard' ? 'active' : ''}`}
-                  onClick={() => setSessionDrawer((d) => (d === 'keyboard' ? 'none' : 'keyboard'))}
-                >
-                  Keyboard
-                </button>
-                <button
-                  type="button"
-                  className={`rd-tool-btn ${audioMuted ? 'active' : ''}`}
-                  onClick={() => setAudioMuted((m) => !m)}
-                >
-                  {audioMuted ? 'Audio Muted' : 'Audio On'}
-                </button>
-                <button
-                  type="button"
-                  className={`rd-tool-btn ${isRecording ? 'active' : ''}`}
-                  onClick={handleToggleRecord}
-                >
-                  {isRecording ? 'Stop Recording' : 'Record Session'}
-                </button>
-                <button
-                  type="button"
-                  className={`rd-tool-btn ${sessionDrawer === 'info' ? 'active' : ''}`}
-                  onClick={() => setSessionDrawer((d) => (d === 'info' ? 'none' : 'info'))}
-                >
-                  Session Info
-                </button>
-              </div>
-
-              {sessionDrawer === 'chat' && (
-                <div className="rd-session-drawer">
-                  <div style={{ maxHeight: 180, overflowY: 'auto', marginBottom: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    {chatMessages.map((m) => (
-                      <div key={m.id} style={{ fontSize: 13.5 }}>
-                        <strong>{m.sender_name}:</strong> {m.message}
-                      </div>
-                    ))}
-                  </div>
-                  <form className="rd-connect-form" onSubmit={handleSendChat}>
-                    <input
-                      className="rd-input"
-                      placeholder="Type a message..."
-                      value={chatText}
-                      onChange={(e) => setChatText(e.target.value)}
-                    />
-                    <button type="submit" className="rd-btn-primary">Send</button>
-                  </form>
-                </div>
-              )}
-
-              {sessionDrawer === 'files' && (
-                <div className="rd-session-drawer">
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12, flexWrap: 'wrap', gap: 10 }}>
-                    <strong>P2P File Manager (WebRTC DataChannel)</strong>
-                    <input
-                      type="file"
-                      onChange={(e) => handleSendFile(e.target.files?.[0] || null)}
-                    />
-                  </div>
-                  {receivedFiles.map((f, i) => (
-                    <div key={i} className="rd-check-row" style={{ marginBottom: 6 }}>
-                      <span>{f.name} ({Math.round(f.size / 1024)} KB)</span>
-                      <a href={f.blobUrl} download={f.name} style={{ color: '#ef443b', fontWeight: 700 }}>
-                        Download
-                      </a>
-                    </div>
-                  ))}
-                  {fileTransfers.map((ft) => (
-                    <div key={ft.id} style={{ fontSize: 12.5, color: '#475569', marginTop: 4 }}>
-                      ✓ {ft.file_name} ({Math.round(ft.file_size / 1024)} KB) — {ft.status}
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {sessionDrawer === 'keyboard' && (
-                <div className="rd-session-drawer">
-                  <form
-                    className="rd-connect-form"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      if (!keyInputText.trim()) return;
-                      peerRef.current?.sendControlEvent({ x: 0.5, y: 0.5, action: 'click', text: keyInputText });
-                      setKeyInputText('');
-                      showToast('Sent remote keyboard input');
-                    }}
-                  >
-                    <input
-                      className="rd-input"
-                      placeholder="Send text to remote peer..."
-                      value={keyInputText}
-                      onChange={(e) => setKeyInputText(e.target.value)}
-                    />
-                    <button type="submit" className="rd-btn-primary">Send Keys</button>
-                  </form>
-                </div>
-              )}
-
-              {sessionDrawer === 'info' && (
-                <div className="rd-session-drawer">
-                  <div className="rd-form-grid">
-                    <div><strong>Session ID:</strong> {activeSession.id}</div>
-                    <div><strong>Role:</strong> {sessionRole}</div>
-                    <div><strong>Audio Allowed:</strong> {activeSession.allow_audio ? 'Yes' : 'No'}</div>
-                    <div><strong>Remote Control:</strong> {activeSession.allow_control ? 'Yes' : 'No'}</div>
-                    <div><strong>File Transfer:</strong> {activeSession.allow_file_transfer ? 'Yes' : 'No'}</div>
-                    <div><strong>WebRTC State:</strong> {rtcState}</div>
-                  </div>
-                </div>
-              )}
-            </section>
-          )}
-
-          {/* ADDRESS BOOK SCREEN */}
-          {screen === 'address_book' && (
-            <section className="rd-card">
-              <div className="rd-card-title">Address Book</div>
-              <form className="rd-form-grid" onSubmit={handleAddAddressBook} style={{ marginBottom: 18 }}>
-                <div className="rd-field">
-                  <label>Contact Alias</label>
-                  <input className="rd-input" placeholder="Office PC / Mom's Phone" value={abAlias} onChange={(e) => setAbAlias(e.target.value)} required />
-                </div>
-                <div className="rd-field">
-                  <label>9-Digit Address</label>
-                  <input className="rd-input" placeholder="482 910 374" value={abTarget} onChange={(e) => setAbTarget(formatAddress(e.target.value))} required />
-                </div>
-                <div className="rd-field">
-                  <label>Tag</label>
-                  <select className="rd-input" value={abTag} onChange={(e) => setAbTag(e.target.value)}>
-                    <option value="Favorites">Favorites</option>
-                    <option value="Family">Family</option>
-                    <option value="Work">Work</option>
-                    <option value="Support">Support</option>
-                  </select>
-                </div>
-                <div className="rd-field" style={{ justifyContent: 'flex-end' }}>
-                  <button type="submit" className="rd-btn-primary" style={{ justifyContent: 'center', height: 46 }}>
-                    + Save Contact
-                  </button>
-                </div>
-              </form>
-
-              <input
-                className="rd-input"
-                style={{ width: '100%', marginBottom: 14 }}
-                placeholder="Search contacts by alias, tag, or address..."
-                value={abFilter}
-                onChange={(e) => setAbFilter(e.target.value)}
-              />
-
-              <div className="rd-tile-grid">
-                {addressBook
-                  .filter(
-                    (c) =>
-                      c.alias.toLowerCase().includes(abFilter.toLowerCase()) ||
-                      c.tag.toLowerCase().includes(abFilter.toLowerCase()) ||
-                      c.target_address.includes(normalizeAddress(abFilter))
-                  )
-                  .map((c) => (
-                    <div key={c.id} className="rd-peer-tile">
-                      <div className="rd-peer-head">
-                        <strong>{c.alias}</strong>
-                        <span className="rd-tag-pill green">{c.tag}</span>
-                      </div>
-                      <div className="rd-peer-addr">{formatAddress(c.target_address)}</div>
-                      <div className="rd-btn-row">
-                        <button type="button" className="rd-btn-primary" style={{ flex: 1, justifyContent: 'center', padding: '7px 10px' }} onClick={() => handleConnect(c.target_address)}>
-                          Connect
-                        </button>
-                        <button type="button" className="rd-btn-outline" style={{ padding: '7px 10px' }} onClick={() => handleDeleteAddressBook(c.id)}>
-                          Delete
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-              </div>
-            </section>
-          )}
-
-          {/* ACCOUNT SCREEN */}
-          {screen === 'account' && (
-            <section className="rd-card" style={{ maxWidth: 480 }}>
-              <div className="rd-card-title">RemoteDesk Account</div>
-              {authUser ? (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  <div><strong>Signed in as:</strong> {authUser.email}</div>
-                  <div><strong>Linked Address:</strong> {formatAddress(myAddress)}</div>
-                  <button
-                    type="button"
-                    className="rd-btn-primary"
-                    onClick={async () => {
-                      await supabase.auth.signOut();
-                      showToast('Logged out');
-                    }}
-                  >
-                    Logout
-                  </button>
-                </div>
-              ) : (
-                <form onSubmit={handleAuthSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  <div className="rd-tabs">
-                    <button type="button" className={`rd-tab ${authMode === 'login' ? 'active' : ''}`} onClick={() => setAuthMode('login')}>Login</button>
-                    <button type="button" className={`rd-tab ${authMode === 'signup' ? 'active' : ''}`} onClick={() => setAuthMode('signup')}>Sign Up</button>
-                  </div>
-                  {authMode === 'signup' && (
-                    <div className="rd-field">
-                      <label>Full Name</label>
-                      <input className="rd-input" value={authName} onChange={(e) => setAuthName(e.target.value)} required />
-                    </div>
-                  )}
-                  <div className="rd-field">
-                    <label>Email ID</label>
-                    <input className="rd-input" type="email" value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} required />
-                  </div>
-                  <div className="rd-field">
-                    <label>Password</label>
-                    <input className="rd-input" type="password" value={authPass} onChange={(e) => setAuthPass(e.target.value)} required />
-                  </div>
-                  {authError && <div style={{ color: '#dc2626', fontSize: 13.5, fontWeight: 600 }}>{authError}</div>}
-                  <button type="submit" className="rd-btn-primary" style={{ justifyContent: 'center' }} disabled={authBusy}>
-                    {authBusy ? 'Please wait...' : authMode === 'login' ? 'Login' : 'Create Account'}
-                  </button>
-                </form>
-              )}
-            </section>
-          )}
-
-          {/* SETTINGS SCREEN */}
-          {screen === 'settings' && (
-            <section className="rd-card">
-              <div className="rd-card-title">Settings (Synced with Supabase)</div>
-              <div className="rd-form-grid">
-                <div className="rd-field">
-                  <label>Custom Device Alias</label>
-                  <input
-                    className="rd-input"
-                    value={settings.alias || ''}
-                    onChange={(e) => setSettings({ ...settings, alias: e.target.value })}
-                  />
-                </div>
-                <div className="rd-field">
-                  <label>Video Quality</label>
-                  <select
-                    className="rd-input"
-                    value={settings.video_quality}
-                    onChange={(e) =>
-                      handleSaveSettings({
-                        ...settings,
-                        video_quality: e.target.value as RdSettings['video_quality'],
-                      })
-                    }
-                  >
-                    <option value="best_quality">Best Audio / Video Quality</option>
-                    <option value="balanced">Balanced</option>
-                    <option value="optimize_speed">Optimize Reaction Time</option>
-                  </select>
-                </div>
-                <div className="rd-field">
-                  <label>Input Mode</label>
-                  <select
-                    className="rd-input"
-                    value={settings.input_mode}
-                    onChange={(e) =>
-                      handleSaveSettings({
-                        ...settings,
-                        input_mode: e.target.value as RdSettings['input_mode'],
-                      })
-                    }
-                  >
-                    <option value="touch">Touch Mode</option>
-                    <option value="touchpad">Touchpad Mode</option>
-                    <option value="mouse">Mouse Pointer Mode</option>
-                  </select>
-                </div>
-                <div className="rd-field" style={{ justifyContent: 'flex-end' }}>
-                  <button type="button" className="rd-btn-primary" style={{ justifyContent: 'center', height: 46 }} onClick={() => handleSaveSettings(settings)}>
-                    Save Alias &amp; Settings
-                  </button>
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 16 }}>
-                {[
-                  { key: 'audio_enabled', label: 'Transmit Audio During Sessions' },
-                  { key: 'auto_record', label: 'Auto-Record Incoming & Outgoing Sessions' },
-                  { key: 'privacy_mode', label: 'Privacy Mode (Blank Host Screen When Supported)' },
-                  { key: 'lan_discovery', label: 'Enable Local Network Peer Discovery' },
-                  { key: 'unattended_access', label: 'Enable Unattended Access' },
-                ].map((opt) => (
-                  <label key={opt.key} className="rd-check-row">
-                    <span>{opt.label}</span>
-                    <input
-                      type="checkbox"
-                      checked={Boolean(settings[opt.key as keyof RdSettings])}
-                      onChange={(e) =>
-                        handleSaveSettings({
-                          ...settings,
-                          [opt.key]: e.target.checked,
-                        })
-                      }
-                    />
-                  </label>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* SETUP & PERMISSIONS SCREEN */}
-          {screen === 'setup' && (
-            <section className="rd-card">
-              <div className="rd-card-title">System Capabilities &amp; Permissions Check</div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div className="rd-check-row">
-                  <span>WebRTC Peer-to-Peer Engine</span>
-                  <span className="rd-tag-pill green">{typeof RTCPeerConnection !== 'undefined' ? 'Ready' : 'Unsupported'}</span>
-                </div>
-                <div className="rd-check-row">
-                  <span>Screen Capture (getDisplayMedia / MediaProjection)</span>
-                  <span className="rd-tag-pill green">{typeof navigator.mediaDevices?.getDisplayMedia === 'function' ? 'Available' : 'Android Native Only'}</span>
-                </div>
-                <div className="rd-check-row">
-                  <span>Session Recording (MediaRecorder WebM)</span>
-                  <span className="rd-tag-pill green">{typeof MediaRecorder !== 'undefined' ? 'Ready' : 'Unsupported'}</span>
-                </div>
-                <div className="rd-check-row">
-                  <span>Clipboard Access</span>
-                  <span className="rd-tag-pill green">{navigator.clipboard ? 'Available' : 'Restricted'}</span>
-                </div>
-              </div>
-            </section>
-          )}
-
-          {/* DIAGNOSTIC TRACE LOGS SCREEN */}
-          {screen === 'logs' && (
-            <section className="rd-card">
-              <div className="rd-card-title">Live Trace &amp; Signaling Logs</div>
-              <div className="rd-log-box">
-                {logs.length === 0 ? (
-                  <div>No events logged yet.</div>
-                ) : (
-                  logs.map((l, i) => <div key={i}>{l}</div>)
-                )}
-              </div>
-            </section>
-          )}
-        </main>
+        )}
       </div>
 
-      {/* INCOMING CONNECTION CONSENT POPUP */}
-      {incomingSession && (
+      {incomingSession && !activeSession && (
         <div className="rd-modal-backdrop">
           <div className="rd-modal">
-            <div className="rd-modal-head">
-              <div style={{ fontSize: 18, fontWeight: 800 }}>Incoming Connection Request</div>
+            <div className="rd-modal-head" style={{ background: '#0b5c22' }}>
+              <div style={{ fontSize: 18, fontWeight: 800 }}>Live Screen Request</div>
               <div style={{ fontSize: 13.5, opacity: 0.92, marginTop: 2 }}>
-                {incomingSession.caller_name} ({formatAddress(incomingSession.caller_address)}) wants to view your screen
+                Dashboard wants to view your screen
               </div>
             </div>
             <div className="rd-modal-body">
@@ -1284,8 +418,13 @@ export default function App() {
                 <button type="button" className="rd-btn-outline" onClick={handleDismissIncoming}>
                   Dismiss
                 </button>
-                <button type="button" className="rd-btn-green" disabled={accepting} onClick={handleAcceptIncoming}>
-                  {accepting ? 'Starting Screen Share...' : 'Accept & Share Screen'}
+                <button
+                  type="button"
+                  className="rd-btn-green"
+                  disabled={accepting}
+                  onClick={() => startSharingSession(incomingSession)}
+                >
+                  {accepting ? 'Starting...' : 'Start'}
                 </button>
               </div>
             </div>
