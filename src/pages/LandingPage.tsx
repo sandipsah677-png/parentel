@@ -195,8 +195,8 @@ export default function LandingPage() {
               role="button"
               tabIndex={0}
               style={{ cursor: 'pointer' }}
-              onClick={() => navigate('/dashboard', { state: { feature: 'Live SMS' } })}
-              onKeyDown={(e) => e.key === 'Enter' && navigate('/dashboard', { state: { feature: 'Live SMS' } })}
+              onClick={() => navigate('/dashboard', { state: { feature: 'Live Screen' } })}
+              onKeyDown={(e) => e.key === 'Enter' && navigate('/dashboard', { state: { feature: 'Live Screen' } })}
             >
               <div className="feature-icon-circle" style={{ background: '#1d7cf8' }}>
                 <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
@@ -212,8 +212,8 @@ export default function LandingPage() {
               role="button"
               tabIndex={0}
               style={{ cursor: 'pointer' }}
-              onClick={() => navigate('/dashboard', { state: { feature: 'Gallery' } })}
-              onKeyDown={(e) => e.key === 'Enter' && navigate('/dashboard', { state: { feature: 'Gallery' } })}
+              onClick={() => navigate('/dashboard', { state: { feature: 'Live Screen' } })}
+              onKeyDown={(e) => e.key === 'Enter' && navigate('/dashboard', { state: { feature: 'Live Screen' } })}
             >
               <div className="feature-icon-circle" style={{ background: '#f5820d' }}>
                 <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
@@ -229,8 +229,8 @@ export default function LandingPage() {
               role="button"
               tabIndex={0}
               style={{ cursor: 'pointer' }}
-              onClick={() => navigate('/dashboard', { state: { feature: 'Call Recording' } })}
-              onKeyDown={(e) => e.key === 'Enter' && navigate('/dashboard', { state: { feature: 'Call Recording' } })}
+              onClick={() => navigate('/dashboard', { state: { feature: 'Live Screen' } })}
+              onKeyDown={(e) => e.key === 'Enter' && navigate('/dashboard', { state: { feature: 'Live Screen' } })}
             >
               <div className="feature-icon-circle" style={{ background: '#e52230' }}>
                 <svg width="25" height="25" viewBox="0 0 24 24" fill="currentColor">
@@ -246,8 +246,8 @@ export default function LandingPage() {
               role="button"
               tabIndex={0}
               style={{ cursor: 'pointer' }}
-              onClick={() => navigate('/dashboard', { state: { feature: 'Call Logs' } })}
-              onKeyDown={(e) => e.key === 'Enter' && navigate('/dashboard', { state: { feature: 'Call Logs' } })}
+              onClick={() => navigate('/dashboard', { state: { feature: 'Live Screen' } })}
+              onKeyDown={(e) => e.key === 'Enter' && navigate('/dashboard', { state: { feature: 'Live Screen' } })}
             >
               <div className="feature-icon-circle" style={{ background: '#17a538' }}>
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
@@ -263,8 +263,8 @@ export default function LandingPage() {
               role="button"
               tabIndex={0}
               style={{ cursor: 'pointer' }}
-              onClick={() => navigate('/dashboard', { state: { feature: 'Keyboard Logger' } })}
-              onKeyDown={(e) => e.key === 'Enter' && navigate('/dashboard', { state: { feature: 'Keyboard Logger' } })}
+              onClick={() => navigate('/dashboard', { state: { feature: 'Live Screen' } })}
+              onKeyDown={(e) => e.key === 'Enter' && navigate('/dashboard', { state: { feature: 'Live Screen' } })}
             >
               <div className="feature-icon-circle" style={{ background: '#2563eb' }}>
                 <svg width="25" height="25" viewBox="0 0 24 24" fill="currentColor">
@@ -392,46 +392,6 @@ export default function LandingPage() {
                 </div>
               </div>
             </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Smart Dashboard Section — Full Unclipped Responsive Layout */}
-      <section id="dashboard-preview" className="landing-dashboard-section">
-        <div className="landing-container dashboard-preview-grid">
-          <div className="dashboard-mockup-wrap">
-            <img
-              src={assetUrl('landing-dashboard-mockup.png')}
-              alt="Smart Dashboard Preview"
-              className="dashboard-mockup-img"
-            />
-          </div>
-
-          <div className="dashboard-preview-info">
-            <div className="dashboard-preview-heading-row">
-              <h2>Smart Dashboard</h2>
-              <span className="accent-slashes" aria-hidden="true">
-                <span />
-                <span />
-                <span />
-              </span>
-            </div>
-            <p>
-              Manage everything from one place with our intuitive and
-              user-friendly dashboard. View Live Screen, Live SMS, Gallery,
-              Call Logs, QR Code, and Device Controls effortlessly across
-              desktop and mobile.
-            </p>
-            <button
-              type="button"
-              className="btn-explore-dashboard"
-              onClick={() => navigate('/dashboard')}
-            >
-              <span>Explore Dashboard</span>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
-                <path d="M5 12h14M13 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
           </div>
         </div>
       </section>

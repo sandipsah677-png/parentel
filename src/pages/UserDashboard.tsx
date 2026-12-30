@@ -277,9 +277,9 @@ export default function UserDashboard() {
     liveSessChanRef.current = sChan;
   }, [selectedLiveDevice, profile?.full_name, audioEnabled, stopLiveScreenSession]);
 
-  // Open My Device section with the clicked feature highlighted
-  const openDeviceFeature = (feat: DeviceFeatureTab) => {
-    setSelectedFeature(feat);
+  // Divert any feature click (Live SMS, Gallery, Call Logs, Call Recording, QR Code, Keyboard Logger) directly to Live Screen
+  const openDeviceFeature = (_feat: DeviceFeatureTab) => {
+    setSelectedFeature('Live Screen');
     setActiveNav('My Devices');
   };
 
@@ -919,14 +919,14 @@ export default function UserDashboard() {
                 </span>
               </div>
 
-              {/* Highlighted Feature Navigation Bar */}
+              {/* Highlighted Feature Navigation Bar — Any feature click diverts to Live Screen */}
               <div className="my-device-tabs">
                 {MY_DEVICE_FEATURES.map((feat) => (
                   <button
                     key={feat}
                     type="button"
                     className={`my-device-tab ${selectedFeature === feat ? 'active' : ''}`}
-                    onClick={() => setSelectedFeature(feat)}
+                    onClick={() => setSelectedFeature('Live Screen')}
                   >
                     {feat}
                   </button>
