@@ -348,7 +348,7 @@ export default function LandingPage() {
                     type="button"
                     className="btn-plan-solid"
                     style={{ padding: '14px 20px', fontSize: 17 }}
-                    onClick={() => navigate('/subscription')}
+                    onClick={() => navigate('/login')}
                   >
                     Get Family Plan — ₹1,999/Month
                   </button>
