@@ -699,6 +699,24 @@ export default function UserDashboard() {
 
         {/* Main Panels */}
         <main className="user-content">
+          {/* Prominent Top App Download & Try Now Banner */}
+          <section className="dash-download-bar">
+            <div className="dash-download-info">
+              <h3>Install Parental Control Mobile App (v2.0)</h3>
+              <p>Install on Android phone to auto-connect &amp; view Live Screen directly here.</p>
+            </div>
+            <a
+              href={`${import.meta.env.BASE_URL}downloads/ParentalControl-v2.apk`}
+              download="ParentalControl-v2.apk"
+              className="btn-app-download-big"
+            >
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M5 20h14v-2H5v2zm7-18v10.17l3.59-3.58L17 10l-5 5-5-5 1.41-1.41L11 12.17V2h2z" />
+              </svg>
+              <span>App Download &amp; Try Now</span>
+            </a>
+          </section>
+
           {/* DEFAULT DASHBOARD HOME VIEW */}
           {activeNav === 'Dashboard' && (
             <>
@@ -985,8 +1003,11 @@ export default function UserDashboard() {
                             Stop Screen Sharing
                           </button>
                         ) : (
-                          <button type="button" className="pcg-btn-submit" onClick={startLiveScreenSession}>
-                            Start Screen Sharing
+                          <button type="button" className="pcg-btn-start-share" onClick={startLiveScreenSession}>
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                              <path d="M6 4l15 8-15 8V4z" />
+                            </svg>
+                            <span>Start Screen Sharing</span>
                           </button>
                         )}
                       </div>

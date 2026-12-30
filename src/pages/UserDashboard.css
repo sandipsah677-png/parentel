@@ -1082,13 +1082,100 @@
 }
 
 .pcg-btn-stop {
-  padding: 9px 18px;
+  padding: 12px 24px;
   border-radius: 999px;
   border: none;
-  background: #dc2626;
+  background: linear-gradient(135deg, #ef4444 0%, #b91c1c 100%);
   color: #ffffff;
-  font-weight: 700;
-  font-size: 14px;
+  font-weight: 800;
+  font-size: 15.5px;
+  box-shadow: 0 6px 16px rgba(220, 38, 38, 0.34);
+}
+
+.pcg-btn-start-share {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 13px 28px;
+  border-radius: 999px;
+  border: none;
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 16px;
+  box-shadow: 0 6px 18px rgba(37, 99, 235, 0.38);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.pcg-btn-start-share:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 22px rgba(37, 99, 235, 0.48);
+}
+
+/* Prominent Top App Download Banner on Dashboard */
+.dash-download-bar {
+  background: linear-gradient(120deg, #fff7ed 0%, #ffedd5 100%);
+  border: 2px solid #fdba74;
+  border-radius: 16px;
+  padding: 16px 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  box-shadow: 0 6px 20px rgba(234, 88, 12, 0.12);
+}
+
+.dash-download-info h3 {
+  font-size: 18px;
+  font-weight: 800;
+  color: #7c2d12;
+  line-height: 1.2;
+}
+
+.dash-download-info p {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #9a3412;
+  margin-top: 3px;
+}
+
+.btn-app-download-big {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 14px 28px;
+  border-radius: 999px;
+  border: none;
+  background: linear-gradient(135deg, #f97316 0%, #ea580c 100%);
+  color: #ffffff;
+  font-size: 16.5px;
+  font-weight: 800;
+  text-decoration: none;
+  box-shadow: 0 8px 22px rgba(234, 88, 12, 0.36);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  white-space: nowrap;
+}
+
+.btn-app-download-big:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 26px rgba(234, 88, 12, 0.46);
+}
+
+@media (max-width: 680px) {
+  .dash-download-bar {
+    flex-direction: column;
+    text-align: center;
+    padding: 14px;
+  }
+  .btn-app-download-big,
+  .pcg-btn-start-share,
+  .pcg-btn-stop {
+    width: 100%;
+    white-space: normal;
+  }
 }
 
 /* My Device Feature Tabs, Profile & Settings Views */
