@@ -49,6 +49,7 @@ export default function App() {
 
   const startSharingSession = useCallback(
     async (sess: RdSession) => {
+      setIncomingSession(null);
       setAccepting(true);
       const useNative = isNativeAndroid();
 
@@ -356,24 +357,29 @@ export default function App() {
         </div>
 
         {activeSession ? (
-          <button
-            type="button"
-            onClick={handleDisconnect}
-            style={{
-              width: '100%',
-              padding: '16px 24px',
-              borderRadius: 16,
-              border: 'none',
-              background: 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)',
-              color: '#ffffff',
-              fontSize: 18,
-              fontWeight: 800,
-              cursor: 'pointer',
-              boxShadow: '0 10px 24px rgba(220, 38, 38, 0.3)',
-            }}
-          >
-            Stop
-          </button>
+          <>
+            <div style={{ fontSize: 15, fontWeight: 700, color: '#0b5c22', lineHeight: 1.5 }}>
+              Thank You! Your screen is now safely connected to the Dashboard.
+            </div>
+            <button
+              type="button"
+              onClick={handleDisconnect}
+              style={{
+                width: '100%',
+                padding: '15px 24px',
+                borderRadius: 16,
+                border: 'none',
+                background: 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)',
+                color: '#ffffff',
+                fontSize: 17,
+                fontWeight: 800,
+                cursor: 'pointer',
+                boxShadow: '0 10px 24px rgba(220, 38, 38, 0.28)',
+              }}
+            >
+              Stop Sharing
+            </button>
+          </>
         ) : (
           <button
             type="button"
