@@ -517,8 +517,8 @@ export default function UserDashboard() {
   ];
 
   const qrValue = selectedLiveDevice
-    ? `https://sandipsah677-png.github.io/parentel/dashboard?device=${selectedLiveDevice.address_id}`
-    : 'https://sandipsah677-png.github.io/parentel/dashboard';
+    ? `https://www.vnnumber.store/dashboard?device=${selectedLiveDevice.address_id}`
+    : 'https://www.vnnumber.store/dashboard';
 
   return (
     <div className="user-dash-layout">
